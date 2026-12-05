@@ -1,8 +1,7 @@
 package Target
 
 import Translator.CEGAR.*
-import Translator.Frontend.{FrontendResult, TVIRReader}
-import Translator.FrontendPipeline
+import Translator.Frontend.{FrontendPipeline, FrontendResult, TVIRReader}
 import Translator.IR.*
 import org.antlr.v4.runtime.CharStreams
 import org.scalatest.funsuite.AnyFunSuite

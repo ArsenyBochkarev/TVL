@@ -1,8 +1,7 @@
-package Translator
+package Translator.Frontend
 
 import org.antlr.v4.runtime.*
 import Grammar.*
-import Translator.Frontend.*
 
 object FrontendPipeline {
   def run(input: CharStream, debug: Boolean): FrontendResult = {

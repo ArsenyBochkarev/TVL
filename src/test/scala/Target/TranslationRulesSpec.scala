@@ -1,6 +1,6 @@
 package Target
 
-import Translator.FrontendPipeline
+import Translator.Frontend.FrontendPipeline
 import Translator.Target.*
 import org.antlr.v4.runtime.CharStreams
 import org.scalatest.funsuite.AnyFunSuite

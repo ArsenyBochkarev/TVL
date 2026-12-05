@@ -1,6 +1,6 @@
 package Unit
 
-import Translator.FrontendPipeline
+import Translator.Frontend.FrontendPipeline
 import org.antlr.v4.runtime.CharStreams
 import org.scalatest.funsuite.AnyFunSuite
 

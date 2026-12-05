@@ -1,7 +1,6 @@
 package Correctness
 
-import Translator.FrontendPipeline
-import Translator.Frontend.TVIRReader
+import Translator.Frontend.{FrontendPipeline, TVIRReader}
 import Translator.Target.*
 import org.antlr.v4.runtime.CharStreams
 import org.scalatest.funsuite.AnyFunSuite

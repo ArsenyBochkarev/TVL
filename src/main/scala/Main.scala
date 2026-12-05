@@ -1,7 +1,6 @@
-import Translator.*
 import Translator.CEGAR.*
 import Translator.CEGAR.Json.*
-import Translator.Frontend.{FrontendResult, TVIRReader, TVIRParseException}
+import Translator.Frontend.{FrontendPipeline, FrontendResult, TVIRReader, TVIRParseException}
 import Translator.Target.{TargetTranslator, *}
 import org.antlr.v4.runtime.CharStreams
 
