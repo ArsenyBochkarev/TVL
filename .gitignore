@@ -59,6 +59,7 @@ src/main/scala/Grammar/*.interp
 docs/examples/*/states/*
 states/*
 *.pml
+!/examples/non-tvl/*/*.pml
 *.pml.trail
 pan
 pan.c
