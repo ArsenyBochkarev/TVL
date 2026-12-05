@@ -1,6 +1,6 @@
 package Target
 
-import Translator.Frontend.FrontendPipeline
+import Translator.Frontend.{FrontendPipeline, FrontendResult, TVIRReader}
 import Translator.Target.*
 import org.antlr.v4.runtime.CharStreams
 import org.scalatest.funsuite.AnyFunSuite
@@ -8,6 +8,20 @@ import org.scalatest.funsuite.AnyFunSuite
 import scala.util.matching.Regex
 
 class TranslationRulesSpec extends AnyFunSuite {
+
+  test("Promela preserves labels on the same instruction across a TVIR round-trip") {
+    val source = CharStreams.fromString("module Aliases actor A { BB: Aa: skip }")
+    val result = FrontendPipeline.run(source, debug = false)
+    def promela(model: FrontendResult): String = {
+      val target = new Promela()
+      target.setUserLabels(model.labels)
+      target.translate(model.ir)
+    }
+
+    val code = promela(result)
+    assert(code.contains(s"Aa:\nBB:\nL_${result.labels("A")("Aa")}:"))
+    assert(code == promela(TVIRReader.fromTVIRString(result.toTVIRString)))
+  }
 
   TestData.rules.foreach { tc =>
     tc.expectations.foreach { exp =>

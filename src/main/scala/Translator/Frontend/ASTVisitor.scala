@@ -47,20 +47,23 @@ class ASTVisitor(val debug: Boolean = false) {
       // User specs
       specCtx.formula_def().asScala.foreach { fCtx =>
         val logic = fCtx.logic_type().getText.toLowerCase
-        val name = fCtx.formula_name().getText
+        val name = Mangling.literal(fCtx.formula_name().getText)
         val rawFormulaStr = fCtx.STRING().getText
         val formula = rawFormulaStr.substring(1, rawFormulaStr.length - 1)
         userSpecs.append(UserSpec(logic, name, formula))
       }
       // Template specs
       specCtx.template_property_def().asScala.foreach { tpCtx =>
-          val propName = tpCtx.IDENTIFIER().getText
+          val propName = tpCtx.getStart.getText
           templateSpecs.append(propName)
       }
     }
 
     // There can also be some reserved names for labels
     // Some of them will be transformed into user-defined ones
+    // E.g. expired_msg_Ping[2] matches to Ping_loss_detected by the message name Ping
+    // So that the generated formula still refers to the concrete label for branch index 2
+    def baseLabel(label: String): String = Mangling.display(label).takeWhile(_ != '[')
     var lossDetectionPropertySet = false
     val lossDetectionPropertyEnabled = templateSpecs.contains("LossDetectionProperty")
     labels.toList.sortBy(_._1).foreach { (actor, actorLabels) =>
@@ -68,8 +71,8 @@ class ASTVisitor(val debug: Boolean = false) {
 
       // Recovery property: [] (fail_i -> <> start_i)
       val recoveryPropertyEnabled = templateSpecs.contains("RecoveryProperty")
-      val failLabels = labelNames.filter(_.toLowerCase.startsWith("fail_"))
-      val startLabels = labelNames.filter(_.toLowerCase.startsWith("start_"))
+      val failLabels = labelNames.filter(l => baseLabel(l).toLowerCase.startsWith("fail_"))
+      val startLabels = labelNames.filter(l => baseLabel(l).toLowerCase.startsWith("start_"))
 
       if (failLabels.nonEmpty && startLabels.nonEmpty && recoveryPropertyEnabled) {
         var recovNum = 0
@@ -88,15 +91,14 @@ class ASTVisitor(val debug: Boolean = false) {
 
       // Loss Detection: [] (expired_msg => <> msg_loss_detected)
       // These labels should be in different actors
-      val expiredLabels = labelNames.filter(_.startsWith("expired_msg_"))
+      val expiredLabels = labelNames.filter(l => baseLabel(l).startsWith("expired_msg_"))
       var lossDetectNum = 0
       expiredLabels.foreach { expLabel =>
-        val msgName = expLabel.stripPrefix("expired_msg_")
+        val msgName = baseLabel(expLabel).stripPrefix("expired_msg_")
         labels.toList.sortBy(_._1).foreach { (otherActor, otherActorLabels) =>
           if (otherActor != actor)
             val otherActorLabelNames = otherActorLabels.keys.toList.sorted
-            val lossDetectLabels = otherActorLabelNames.filter(_.endsWith("_loss_detected"))
-            lossDetectLabels.filter(_.equals(s"${msgName}_loss_detected")).foreach { ldLabel =>
+            otherActorLabelNames.filter(l => baseLabel(l) == s"${msgName}_loss_detected").foreach { ldLabel =>
               if (lossDetectionPropertyEnabled)
                 val formula = s"[] ($actor.$expLabel -> <>($otherActor.$ldLabel))"
                 userSpecs.append(UserSpec("ltl", s"LossDetection_${actor}_${expLabel}_$lossDetectNum", formula))
@@ -116,21 +118,16 @@ class ASTVisitor(val debug: Boolean = false) {
 
   private def translateBlock(ctx: BlockContext, actor: String, startId: Int): Int = {
     var currentPc = startId
-    val labeled_statements = ctx.labeled_statement().asScala
-
-    labeled_statements.foreach { stmt =>
-      currentPc = translateStatement(stmt, actor, currentPc)
+    ctx.block_item().asScala.foreach { item =>
+      item.label_def().asScala.foreach { label =>
+        labels.getOrElseUpdate(actor, mutable.Map.empty).update(label.name().getText, currentPc)
+      }
+      currentPc = translateStatement(item.statement(), actor, currentPc)
     }
     currentPc
   }
 
-  private def translateStatement(labeledCtx: Labeled_statementContext, actor: String, currentPc: Int): Int = {
-    if (labeledCtx.label_def() != null) {
-      val labelName = labeledCtx.label_def().IDENTIFIER().getText
-      labels.getOrElseUpdate(actor, mutable.Map.empty[String, Int]).update(labelName, currentPc)
-    }
-
-    val ctx = labeledCtx.statement()
+  private def translateStatement(ctx: StatementContext, actor: String, currentPc: Int): Int = {
     val nextPc = nextId()
 
     // SEND

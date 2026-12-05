@@ -1,0 +1,437 @@
+package Unit
+
+import Grammar.{TVLLexer, TVLParser}
+import Translator.Frontend.{Mangling, MacroExpansion, FrontendException, FrontendPipeline, TVIRReader}
+import Translator.IR.{IRQueuePop, IRQueuePush}
+import Translator.Target.PlusCal
+import org.antlr.v4.runtime.{CharStreams, CommonTokenStream}
+import org.scalatest.funsuite.AnyFunSuite
+
+import java.nio.file.Files
+
+class UnitMacroExpansionSpec extends AnyFunSuite {
+  private def parse(source: String): (TVLParser.ProgramContext, CommonTokenStream) = {
+    val tokens = new CommonTokenStream(new TVLLexer(CharStreams.fromString(source)))
+    (FrontendPipeline.parse(tokens), tokens)
+  }
+
+  private def assertExpansion(source: String, expected: String): Unit = {
+    val (tree, tokens) = parse(source)
+    val expanded = MacroExpansion.expand(tree, tokens)
+    val (ordinary, _) = parse(expected)
+    // Statement terminators are optional in TVL. The two trees must otherwise
+    // spell the same sequence of concrete declarations, labels and statements
+    assert(expanded.getText.replace(";", "") == ordinary.getText.replace(";", ""))
+  }
+
+  private def compile(source: String) =
+    FrontendPipeline.run(CharStreams.fromString(source), debug = false)
+
+  private def actor(base: String, i: Int) = Mangling.actor(base, BigInt(i))
+  private def msg(base: String, i: Int) = Mangling.message(base, BigInt(i))
+  private def label(base: String, indices: Int*) = Mangling.label(base, indices.toList.map(i => BigInt(i)))
+
+  test("actor introduces a single actor and actors requires a family range") {
+    val invalidDeclarations = Seq(
+      "actor [i in 1..2] A {}",
+      "actor [i in 1..2 cyclic] A {}",
+      "actors cyclic [i in 1..2] A {}",
+      "actors [i in 1..2, cyclic] A {}",
+      "actors A {}",
+      "actors cyclic A {}"
+    )
+    invalidDeclarations.foreach { declaration =>
+      withClue(declaration) {
+        intercept[FrontendException] { parse(s"module Invalid $declaration") }
+      }
+    }
+  }
+
+  test("a cyclic family and a specialized member expand to ordinary actors with shared token names") {
+    val r1 = actor("R", 1)
+    val r2 = actor("R", 2)
+    val t1 = msg("T", 1)
+    val t2 = msg("T", 2)
+    assertExpansion(
+      """module Ring
+        |actor Monitor interacts with Head, R[2] {
+        |    receive 2 T[1] from Head
+        |    send T[2] to R[2]
+        |}
+        |actors [i in 1..1+1 cyclic] R {
+        |    send T[i] to R[i+5]
+        |    receive alts { T[1] from R[i-5] => { send T[1] to Monitor } }
+        |}
+        |instance Head of R[1] { sent: send 2 T[1] to Monitor }
+        |""".stripMargin,
+      s"""module Ring
+         |actor Monitor interacts with $r1, $r2 {
+         |    receive 2 $t1 from $r1
+         |    send $t2 to $r2
+         |}
+         |actor $r1 { sent: send 2 $t1 to Monitor }
+         |actor $r2 {
+         |    send $t2 to $r1
+         |    receive alts { $t1 from $r1 => { send $t1 to Monitor } }
+         |}
+         |""".stripMargin)
+  }
+
+  test("specialization suppresses an out-of-range reference in the replaced body") {
+    val r1 = actor("R", 1)
+    val r2 = actor("R", 2)
+    assertExpansion(
+      """module Line
+        |actors [i in 1..2] R { send Next to R[i+1] }
+        |instance Tail of R[2] { receive Next from R[1] }
+        |""".stripMargin,
+      s"module Line actor $r1 { send Next to $r2 } actor $r2 { receive Next from $r1 }")
+  }
+
+  test("integer index evaluation supports signed bounds, precedence, truncation and grouping") {
+    val explicit = Seq(-1, 0, 1).map { i =>
+      s"actor ${actor("A", i)} { send ${msg("T", i * 2 - 3)} to ${actor("A", i)} }"
+    }
+    assertExpansion(
+      """module Math
+        |actors [i in -1..+1] A {
+        |    send T[-(7 / 3) + (-7 % 3) + i * 2] to A[(i+2)-2]
+        |}""".stripMargin,
+      "module Math " + explicit.mkString(" "))
+  }
+
+  test("send ranges expand in numeric order and alternative ranges form one receive with scoped labels") {
+    val a = actor("A", 2)
+    val r3 = actor("R", 3)
+    val r4 = actor("R", 4)
+    val t1 = msg("T", 1)
+    val t2 = msg("T", 2)
+    val u3 = msg("U", 3)
+    val u4 = msg("U", 4)
+    assertExpansion(
+      """module Ranges
+        |actors [i in 2..2] A {
+        |    first: send T[i] to R[3..4]
+        |    send Empty to R[5..4]
+        |    receive alts {
+        |        T[j in 1..2] from R[k in 3..4] => { seen: send T[j] to R[k] }
+        |        U[j] from R[j in 3..4] => { skip }
+        |        V[j in 3..4] from R[j] => { skip }
+        |        Empty from R[j in 5..4] => { skip }
+        |        otherwise => { skip }
+        |    }
+        |}
+        |actors [k in 3..4] R {}
+        |""".stripMargin,
+      s"""module Ranges
+         |actor $a {
+         |    first: send $t2 to $r3
+         |    send $t2 to $r4
+         |    receive alts {
+         |        $t1 from $r3 => { ${label("seen", 1, 3)}: send $t1 to $r3 }
+         |        $t1 from $r4 => { ${label("seen", 1, 4)}: send $t1 to $r4 }
+         |        $t2 from $r3 => { ${label("seen", 2, 3)}: send $t2 to $r3 }
+         |        $t2 from $r4 => { ${label("seen", 2, 4)}: send $t2 to $r4 }
+         |        $u3 from $r3 => { skip }
+         |        $u4 from $r4 => { skip }
+         |        ${msg("V", 3)} from $r3 => { skip }
+         |        ${msg("V", 4)} from $r4 => { skip }
+         |        otherwise => { skip }
+         |    }
+         |}
+         |actor $r3 {}
+         |actor $r4 {}
+         |""".stripMargin)
+  }
+
+  test("a ranged send labels its first send or shares the following instruction's labels when empty") {
+    val source =
+      """module Fanout
+        |actors [i in 1..2] A {
+        |    first: send M to A[3-i..i]
+        |    done: ready: receive M from A[2]
+        |    send M to A[2..1]
+        |}
+        |""".stripMargin
+    val a1 = actor("A", 1)
+    val a2 = actor("A", 2)
+    assertExpansion(source,
+      s"""module Fanout
+         |actor $a1 { first: done: ready: receive M from $a2 }
+         |actor $a2 { first: send M to $a1 send M to $a2 done: ready: receive M from $a2 }
+         |""".stripMargin)
+
+    val result = compile(source + """specs { ltl P: "F A[1].first"; }""")
+    assert(result.userSpecs.exists(_.formula == s"F $a1.first"))
+    val first = result.labels(a1)("first")
+    assert(result.labels(a1) == Map("first" -> first, "done" -> first, "ready" -> first))
+    assert(result.ir(a1).size == 2 && result.ir(a1)(first).isInstanceOf[IRQueuePop])
+    val sent = result.ir(a2)(result.labels(a2)("first")).asInstanceOf[IRQueuePush]
+    assert(sent.queueName == s"Q[$a1][$a2]")
+    assert(result.labels(a2)("done") == result.labels(a2)("ready"))
+    assert(result.ir(a2)(result.labels(a2)("ready")).isInstanceOf[IRQueuePop])
+  }
+
+  test("ordinary pipeline retains selected source lines, nested branch labels, formulas and TVIR round-trip") {
+    val source =
+      """module Labels
+        |actors [i in 1..2] A {
+        |    repeat {
+        |        receive alts {
+        |            T[j in 1..2] from Head => {
+        |                receive alts {
+        |                    U[k] from A[k in 1..2] => { seen: send T[j] to A[k] }
+        |                }
+        |            }
+        |        }
+        |    }
+        |}
+        |instance Head of A[1] {
+        |    start: receive U[1] from A[2]
+        |}
+        |specs {
+        |    ltl Delivery: "[] (Head.start -> <> A[2].seen[1][2])";
+        |    ctl Finish: "EF A[1].ACTOR_END";
+        |}""".stripMargin
+    val result = compile(source)
+    val head = actor("A", 1)
+    val a2 = actor("A", 2)
+    assert(result.ir.keySet == Set(head, a2))
+    val sends = result.ir(a2).values.collect { case push: IRQueuePush => push }.toList
+    assert(sends.size == 4 && sends.forall(_.lineNumber == 7))
+    assert(result.ir(head).values.collect { case pop: IRQueuePop => pop.lineNumber }.toList == List(14))
+    val seen = label("seen", 1, 2)
+    assert(result.ir(a2)(result.labels(a2)(seen)).asInstanceOf[IRQueuePush].msg == msg("T", 1))
+    val formulas = result.userSpecs.map(s => s.name -> s.formula).toMap
+    assert(formulas("Delivery").contains(s"$head.start") && formulas("Delivery").contains(s"$a2.$seen"))
+    assert(formulas("Finish").contains(s"$head.ACTOR_END"))
+    assert(TVIRReader.fromTVIRString(result.toTVIRString).toTVIRString == result.toTVIRString)
+  }
+
+  test("generated actors and tokens stay distinct from literal identifiers that resemble their encodings") {
+    val a1 = actor("A", 1)
+    val t1 = msg("T", 1)
+    val result = compile(s"""module Collision
+                           |actor $a1 { send $t1 to A[1] }
+                           |actors [i in 1..1] A { send T[i] to $a1 }
+                           |""".stripMargin)
+    val ordinary = Mangling.literal(a1)
+    assert(result.ir.keySet == Set(a1, ordinary) && ordinary != a1)
+    def pushedBy(name: String) = result.ir(name).values.collectFirst { case p: IRQueuePush => p }.get
+    assert(pushedBy(ordinary).msg == Mangling.literal(t1))
+    assert(pushedBy(a1).msg == t1 && pushedBy(ordinary).msg != t1)
+    assert(pushedBy(ordinary).queueName != pushedBy(a1).queueName)
+  }
+
+  test("CTL until preserves its brackets and resolves constant arithmetic against the specialized body") {
+    val result = compile(
+      """module Until
+        |actors [i in -1..1] A {
+        |    receive alts { T[j in 2..3] from Head => { seen: skip } }
+        |}
+        |instance Head of A[-1] { ready: skip }
+        |specs { ctl P: "E[A[1 - 2].ready U A[3 / 2].seen[(2+4)/2]]"; }
+        |""".stripMargin)
+    val expected = s"E[${actor("A", -1)}.ready U ${actor("A", 1)}.${label("seen", 3)}]"
+    assert(result.userSpecs.exists(s => s.logic == "ctl" && s.name == "P" && s.formula == expected))
+  }
+
+  test("recovery templates use the concrete labels of copied branches") {
+    val result = compile(
+      """module Recovery
+        |actors [i in 1..1] A {
+        |    start_retry: receive alts { T[j in 2..3] from A[i] => { fail_recv: skip } }
+        |}
+        |specs { RecoveryProperty; }
+        |""".stripMargin)
+    val a = actor("A", 1)
+    val expected = Set(2, 3).map(j => s"[] ($a.${label("fail_recv", j)} -> <> $a.start_retry)")
+    assert(result.userSpecs.map(_.formula).toSet == expected)
+  }
+
+  test("PlusCal declares receive-only tokens and encloses one surviving case with otherwise in either") {
+    val result = compile(
+      """module Remaining
+        |actors [i in 1..1] A {
+        |    receive alts {
+        |        Gone[j in 2..1] from Source => { skip }
+        |        T[j in i..i] from Source => { skip }
+        |        otherwise => { skip }
+        |    }
+        |}
+        |actor Source {}
+        |""".stripMargin)
+    val dir = Files.createTempDirectory("tvl-family-pluscal")
+    try {
+      val target = new PlusCal()
+      target.setOutputFile(dir.resolve("Remaining.tla").toString)
+      val code = target.translate(result.ir)
+      val token = msg("T", 1)
+      val declaration = "([a-zA-Z0-9_]+) = \"\"".r.findFirstMatchIn(code)
+        .getOrElse(fail(s"Missing receive variable declaration in $code"))
+      assert(code.contains(s"${declaration.group(1)} := Head("))
+      assert(code.contains(s"\"MSG_$token\""))
+      val alternatives = code.linesIterator.map(_.trim).filter(Set("either", "or", "end either;")).toList
+      assert(alternatives == List("either", "or", "end either;"))
+    } finally {
+      Files.deleteIfExists(dir.resolve("Remaining.cfg"))
+      Files.deleteIfExists(dir)
+    }
+  }
+
+  test("existing names can still use contextual keywords in ordinary programs") {
+    val result = compile(
+      """module in
+        |actor cyclic { of: send in to instance }
+        |actor instance { receive in from cyclic }
+        |actor actors { actors: send actors to cyclic }
+        |specs { ltl of: "F cyclic.of"; }
+        |""".stripMargin)
+    assert(result.ir.keySet == Set("cyclic", "instance", "actors"))
+    assert(result.labels("cyclic").contains("of"))
+    assert(result.labels("actors").contains("actors"))
+    assert(result.userSpecs.exists(s => s.name == "of" && s.formula == "F cyclic.of"))
+    assert(result.ir("cyclic").values.exists {
+      case p: IRQueuePush => p.msg == "in" && p.queueName == "Q[instance][cyclic]"
+      case _ => false
+    })
+  }
+
+  test("a repeated label in an ordinary actor resolves to its last statement") {
+    val result = compile(
+      """module Labels
+        |actor A {
+        |    here: send M to A
+        |    here: receive M from A
+        |}
+        |specs { ltl P: "F A.here"; }
+        |""".stripMargin)
+    val location = result.labels("A")("here")
+    assert(result.ir("A")(location).isInstanceOf[IRQueuePop])
+    assert(result.userSpecs.exists(s => s.name == "P" && s.formula == "F A.here"))
+  }
+
+  test("index error identifies the concrete actor and the invalid address") {
+    val error = intercept[FrontendException] {
+      compile("module Bad\nactors [i in 1..2] A {\n  send M to A[i+1]\n}")
+    }
+    assert(error.getMessage.contains("A[2]"), error.getMessage)
+    assert(error.getMessage.contains("A[3]"), error.getMessage)
+  }
+
+  test("reference to a copied label without its indices suggests a concrete reference") {
+    val error = intercept[FrontendException] {
+      compile("""module Labels
+                |actors [i in 1..2] A {
+                |    receive alts { T[j in 3..4] from A[1] => { seen: skip } }
+                |}
+                |specs { ltl P: "F A[2].seen"; }
+                |""".stripMargin)
+    }
+    val message = error.getMessage
+    assert(message.contains("A[2].seen[3]") || message.contains("A[2].seen[4]"), message)
+  }
+
+  test("an indexed label with no surviving copy is diagnosed for its specific actor") {
+    val source =
+      """module EmptyCopies
+        |actors [i in 1..2] A {
+        |    receive alts {
+        |        T[j in 1..i-1] from A[1] => { seen: skip }
+        |        Stop from A[1] => { skip }
+        |    }
+        |}
+        |specs { ltl P: "F A[1].seen"; }
+        |""".stripMargin
+    val message = intercept[FrontendException](compile(source)).getMessage
+    assert(message.contains("A[1].seen requires indices") && message.contains("no index values"), message)
+    assert(!message.contains("for example"), message)
+  }
+
+  test("branch binders are checked in empty ranges while concrete addresses are evaluated only for copies") {
+    val source =
+      """module Shadow
+        |actors [i in 1..1] A {
+        |    receive alts {
+        |        T[j in 1..0] from A[i] => {
+        |            receive alts { U from A[j in 1..1] => { send U to A[999] } }
+        |        }
+        |        Stop from A[i] => { skip }
+        |    }
+        |}
+        |""".stripMargin
+    val message = intercept[FrontendException](compile(source)).getMessage
+    assert(message.contains("index 'j' is already bound"), message)
+    assert(compile(source.replace("A[j in", "A[k in")).ir.keySet == Set(actor("A", 1)))
+  }
+
+  test("a dangling label identifies its source position, receive alternative and family member") {
+    val source =
+      """module Copies
+        |actors [i in 1..1] A {
+        |    receive alts {
+        |        T[j in 0..1] from A[i] => {
+        |            seen: send M to A[1..j]
+        |        }
+        |        otherwise => { skip }
+        |    }
+        |}
+        |""".stripMargin
+    val message = intercept[FrontendException](compile(source)).getMessage
+    assert(message.contains("line 5:13: label 'seen[0]'"), message)
+    assert(message.contains("in the same block (in actor A[1])"), message)
+  }
+
+  private val invalid = Seq(
+    "last member exceeds its family" -> "actors [i in 1..2] A { send M to A[i+1] }",
+    "cyclic family addressed from outside" -> "actors [i in 1..2 cyclic] A {} actor B { send M to A[0] }",
+    "different cyclic family addressed from a family" ->
+      "actors [i in 1..2 cyclic] A {} actors [k in 1..3 cyclic] B { send M to A[k] }",
+    "range does not wrap on cyclic family" -> "actors [i in 1..2 cyclic] A { send M to A[1..3] }",
+    "sender range does not wrap" -> "actors [i in 1..2 cyclic] A { receive alts { M from A[j in 0..1] => { skip } } }",
+    "range send in ordinary actor" -> "actors [i in 1..2] A {} actor B { send M to A[1..2] }",
+    "range branch in specialization" ->
+      "actors [i in 1..2] A {} instance Head of A[1] { receive alts { M[j in 1..2] from A[2] => { skip } } }",
+    "out-of-range specialization" -> "actors [i in 1..2] A {} instance Head of A[0] {}",
+    "duplicate specialization" -> "actors [i in 1..2] A {} instance Head of A[1] {} instance Leader of A[1] {}",
+    "family index in specialization" -> "actors [i in 1..2] A {} instance Head of A[1] { send M[i] to Head }",
+    "out-of-range address in specialization" -> "actors [i in 1..2 cyclic] A {} instance H of A[1] { send M to A[3] }",
+    "index in temporal formula is not bound" -> """actors [i in 1..2] A {} specs { ltl P: "F A[i].ACTOR_END"; }""",
+    "superseded label in temporal formula" ->
+      """actors [i in 1..2] A { old: skip } instance H of A[1] {} specs { ltl P: "F H.old"; }""",
+    "consecutive labels at the end of an actor" -> "actor A { skip first: last: }",
+    "a trailing loop-body label followed by an outer statement" -> "actor A { repeat 2 { skip done: } skip }",
+    "a trailing label followed by a statement in a sibling branch" -> "actor A { choose { done: } or { skip } }",
+    "a final labeled send whose range is empty only in the second family member" ->
+      "actors [i in 1..2] A { done: send M to A[i..1] }",
+    "duplicate label on an empty range send" -> "actors [i in 1..1] A { here: send M to A[2..1] here: skip }",
+    "duplicate label in specialization" ->
+      "actors [i in 1..2] A {} instance H of A[1] { here: skip here: skip }",
+    "two ranged branches produce the same label" ->
+      """actors [i in 1..2] A { receive alts {
+        |    T[j in 1..2] from A[i] => { seen: skip }
+        |    U[j in 2..3] from A[i] => { seen: skip }
+        |} }""".stripMargin,
+    "all ordinary alternatives disappear" ->
+      "actors [i in 1..1] A { receive alts { T[j in 2..1] from A[1] => {} otherwise => {} } }",
+    "empty receive" -> "actor A { receive alts {} }",
+    "only otherwise" -> "actor A { receive alts { otherwise => { skip } } }",
+    "branch-local index escapes" -> "actors [i in 1..2] A { receive alts { T[j in 1..2] from A[i] => {} } send T[j] to A[i] }",
+    "family index rebound in branch" -> "actors [i in 1..2] A { receive alts { T[i in 1..2] from A[1] => {} } }",
+    "two bindings share a name" -> "actors [i in 1..2] A { receive alts { T[j in 1..2] from A[j in 1..2] => {} } }",
+    "nested branch shadows outer name" ->
+      "actors [i in 1..2] A { receive alts { T[j in 1..2] from A[i] => { receive alts { U from A[j in 1..2] => {} } } } }",
+    "nested square brackets in message" -> "actors [i in 1..2] A { send T[A[i]] to A[i] }",
+    "nested square brackets in ranged branch" ->
+      "actors [i in 1..2] A { receive alts { T[A[j in 1..2]] from A[i] => {} } }",
+    "division by zero" -> "actors [i in 1..2] A { send M[2/(i-1)] to A[i] }",
+    "remainder by zero" -> "actors [i in 1..2] A { send M[i%0] to A[i] }"
+  )
+
+  invalid.foreach { (description, body) =>
+    test(s"the frontend rejects $description") {
+      val error = intercept[FrontendException] { compile("module Invalid\n" + body) }
+      assert(Option(error.getMessage).exists(_.nonEmpty))
+    }
+  }
+}

@@ -112,6 +112,8 @@ class PlusCal extends TargetTranslator {
   private def translateActor(name: String, instructions: mutable.Map[Int, IRInstruction]): String = {
     val sb = new StringBuilder()
     sb.append(processDecl(name) + "\n")
+    // These are also referenced outside the process by MsgDeliveredProperty
+    def received(msg: String): String = s"cur_msg_${name.length}_${name}_$msg"
 
     sb.append("variables\n")
     // Declare finishing variable for current actor
@@ -119,7 +121,7 @@ class PlusCal extends TargetTranslator {
     // Declare message variables
     val msgVars = collectMsgVars(instructions.values)
     msgVars.foreach { msgName =>
-      sb.append(indent + s"cur_msg_$msgName = \"\",\n")
+      sb.append(indent + s"${received(msgName)} = \"\",\n")
     }
     // Declare loop guards
     val guardVars = collectGuardVars(instructions.values)
@@ -162,16 +164,16 @@ class PlusCal extends TargetTranslator {
           val qName = getChannelName(q)
           val queue = s"channels[\"$qName\"]"
           val msgStr = s"\"${getMsgName(msg)}\""
-            if isParallel(instr) then
+          if isParallel(instr) then
             sb.append(indent + s"await Len($queue) > 0 $and Head($queue) = $msgStr;\n")
-            sb.append(indent + s"cur_msg_$msg := Head($queue); $queue := Tail($queue);\n")
+            sb.append(indent + s"${received(msg)} := Head($queue); $queue := Tail($queue);\n")
             sb.append(indent + s"${getSchedVarName(s._1, s._2)} := $next;")
             sb.append(indent + s"goto L_${s._1};\n")
           else
             sb.append(indent + s"await Len($queue) > 0 $and Head($queue) = $msgStr;\n")
-            sb.append(indent + s"cur_msg_$msg := Head($queue); $queue := Tail($queue);\n")
+            sb.append(indent + s"${received(msg)} := Head($queue); $queue := Tail($queue);\n")
             sb.append(indent + s"goto L_$next;\n")
-          msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> cur_msg_$msg = $msgStr)"
+          msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> ${received(msg)} = $msgStr)"
 
         case IRJump(_, _, _, target) =>
           sb.append(s"goto L_$target;\n")
@@ -209,7 +211,8 @@ class PlusCal extends TargetTranslator {
             sb.append(indent + s"end either;\n")
 
         case IRBranch(_, _, s, cases, otherwise) =>
-          if cases.size > 1 then
+          val multipleBranches = cases.size > 1 || otherwise.nonEmpty
+          if multipleBranches then
             sb.append(indent + "either\n")
           if isParallel(instr) then
             cases.zipWithIndex.foreach { case (c, i) =>
@@ -218,10 +221,10 @@ class PlusCal extends TargetTranslator {
               val qName = getChannelName(c.queueName)
               val queue = s"channels[\"$qName\"]"
               sb.append(indent * 2 + s"await Len($queue) > 0 $and Head($queue) = \"${getMsgName(c.msg)}\";\n")
-              sb.append(indent * 2 + s"cur_msg_${c.msg} := Head($queue); $queue := Tail($queue);\n")
+              sb.append(indent * 2 + s"${received(c.msg)} := Head($queue); $queue := Tail($queue);\n")
               sb.append(indent * 2 + s"${getSchedVarName(s._1, s._2)} := ${c.bodyStart};\n")
               val msgStr = s"\"${getMsgName(c.msg)}\""
-              msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> cur_msg_${c.msg} = $msgStr)"
+              msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> ${received(c.msg)} = $msgStr)"
               sb.append(indent * 2 + s"goto L_${s._1};\n")
             }
           else
@@ -231,9 +234,9 @@ class PlusCal extends TargetTranslator {
               val qName = getChannelName(c.queueName)
               val queue = s"channels[\"$qName\"]"
               sb.append(indent * 2 + s"await Len($queue) > 0 $and Head($queue) = \"${getMsgName(c.msg)}\";\n")
-              sb.append(indent * 2 + s"cur_msg_${c.msg} := Head($queue); $queue := Tail($queue);\n")
+              sb.append(indent * 2 + s"${received(c.msg)} := Head($queue); $queue := Tail($queue);\n")
               val msgStr = s"\"${getMsgName(c.msg)}\""
-              msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> cur_msg_${c.msg} = $msgStr)"
+              msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> ${received(c.msg)} = $msgStr)"
               sb.append(indent * 2 + s"goto L_${c.bodyStart};\n")
             }
 
@@ -244,7 +247,7 @@ class PlusCal extends TargetTranslator {
               val otherwiseGuard = cases.map { c =>
                 val qName = getChannelName(c.queueName)
                 val queue = s"channels[\"$qName\"]"
-                s"(Len($queue) = 0 \\/ Head($queue) /= \"${getMsgName(c.msg)}\")"
+                s"(IF Len($queue) = 0 THEN TRUE ELSE Head($queue) /= \"${getMsgName(c.msg)}\")"
               }.mkString(s" $and ")
 
               if (otherwiseGuard.nonEmpty) {
@@ -257,7 +260,7 @@ class PlusCal extends TargetTranslator {
                 sb.append(indent * 2 + s"goto L_$otherwiseStart;\n")
             case None =>
           }
-          if cases.size > 1 then
+          if multipleBranches then
             sb.append(indent + "end either;\n")
 
         case IRSkip(_, _, _, next) =>

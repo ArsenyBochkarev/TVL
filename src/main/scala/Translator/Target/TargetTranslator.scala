@@ -1,7 +1,7 @@
 package Translator.Target
 
-import Translator.Frontend.UserSpec
-import Translator.IR.{IRInstruction, IRJumpGuard, IRParallelExec, IRQueuePush}
+import Translator.Frontend.{Mangling, UserSpec}
+import Translator.IR.{IRBranch, IRInstruction, IRJumpGuard, IRParallelExec, IRQueuePop}
 import Translator.Mapping.SourceMapper
 
 import scala.collection.mutable
@@ -73,12 +73,17 @@ trait TargetTranslator:
   def formatLTL(name: String, formula: String): String
   def formatCTL(name: String, formula: String): String
 
-  def getChannelName(n: String): String = n.replaceAll("\\[", "_").replaceAll("]", "").replaceAll("[^a-zA-Z0-9_]", "_")
+  private val queueEndpoints = """Q\[([a-zA-Z_0-9]+)\]\[([a-zA-Z_0-9]+)\]""".r
+  def getChannelName(n: String): String = n match
+    case queueEndpoints(receiver, sender) => Mangling.channel(receiver, sender)
+    case _ => n.replace("[", "_").replace("]", "").replaceAll("[^a-zA-Z0-9_]", "_")
   def getMsgName(m: String): String = s"MSG_$m"
   // Messages variables
   def collectMsgVars(instrs: Iterable[IRInstruction]): Set[String] = {
-    instrs.collect {
-      case IRQueuePush(_, _, _, _, _, name) => name
+    instrs.flatMap {
+      case IRQueuePop(_, _, _, _, _, name) => List(name)
+      case IRBranch(_, _, _, cases, _) => cases.map(_.msg)
+      case _ => Nil
     }.toSet
   }
   def getSchedVarName(parallelBlockNum: Int, branchNum: Int): String =

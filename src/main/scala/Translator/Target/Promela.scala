@@ -103,7 +103,7 @@ class Promela extends TargetTranslator {
     sortedIds.foreach { id =>
       // User-defined labels first
       val actorLabels = userLabels.getOrElse(name, Map.empty)
-      val labelsForId = actorLabels.filter(_._2 == id).keys
+      val labelsForId = actorLabels.iterator.collect { case (label, `id`) => label }.toList.sorted
       labelsForId.foreach { l => sb.append(s"$l:\n") }
 
       val labelName = s"L_$id"

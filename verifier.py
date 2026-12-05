@@ -28,8 +28,7 @@ CURTIS_CMD = "curtis"
 
 IGNORED_PATTERNS = [
     r"^cur_msg_.*",
-    r"recv_Q_*",
-    r"send_Q_*",
+    r"(?:recv|send)_(?:Q_|TVLxq)",
     r".*_finished = 1",
     r"\(run \w+\(\)\)",
     r".*_finished$",
@@ -61,10 +60,24 @@ def load_source_code(file_path):
         print(f"Source code load error: {e}")
         return None
 
+# Mangling emits self-delimiting identifiers even inside generated names
+# such as <actor>_finished. Only decode at presentation time: Curtis replays
+# the JSON trace against the identifiers in the .tvir file
+_concrete_name = re.compile(r"TVLx[amlsq]((?:[0-9a-f]{2})+)z")
+
+def display_names(text):
+    def decode(match):
+        spelling = bytes.fromhex(match[1])
+        if re.fullmatch(rb"[A-Za-z0-9_\[\]-]+", spelling):
+            return spelling.decode("ascii")
+        return match[0]
+    return _concrete_name.sub(decode, text)
+
 def print_unified_step(step_num, actor, action, source_line=None, source_code=None, state_diff=""):
     print(f"[ STEP {step_num} ]")
-    print(f"  Actor  : {actor}")
+    print(f"  Actor  : {display_names(actor)}")
 
+    action = display_names(action)
     action_info = action
     if source_line and source_code:
         line_idx = int(source_line) - 1
@@ -76,7 +89,7 @@ def print_unified_step(step_num, actor, action, source_line=None, source_code=No
 
     print(f"  Action : {action_info}")
     if state_diff:
-        print(f"  State  : {state_diff}")
+        print(f"  State  : {display_names(state_diff)}")
     print()
 
 def is_ignored(name):
@@ -132,7 +145,7 @@ def parse_tla_output(output, source_map, source_code):
 
         err_match = re.search(r"Error: (.*)", output)
         reason = err_match.group(1) if err_match else "Violation found"
-        print(f"Reason: {reason}")
+        print(f"Reason: {display_names(reason)}")
         print("="*50 + "\n")
 
         state_blocks = re.split(r'\nState \d+: ', '\n' + output)
@@ -298,7 +311,9 @@ def collect_spin_steps(trace_stdout, pml_labels):
         action_raw = action_match.group(1) if action_match else ""
         if not action_raw:
             continue
-        if action_raw.startswith('((') or action_raw == 'else' or is_ignored(action_raw):
+        # SPIN logs both the head test and the receive for a TVL branch
+        # Consuming the message executes the TVL node
+        if '?[' in action_raw or action_raw.startswith('((') or action_raw == 'else' or is_ignored(action_raw):
             continue
 
         action_clean = action_raw.split('(')[0].strip()
@@ -361,7 +376,8 @@ def parse_spin_output(target_file, source_map, source_code):
             os.remove(stale)
 
     for prop in ltl_names:
-        header = f" CHECKING PROPERTY: {prop} " if prop else " CHECKING DEFAULT PROPERTIES "
+        display_prop = display_names(prop) if prop else "model"
+        header = f" CHECKING PROPERTY: {display_prop} " if prop else " CHECKING DEFAULT PROPERTIES "
         print(f"\n{'='*20}{header}{'='*20}")
 
         gen_cmd = f"{SPIN_CMD} -a {target_file}"
@@ -371,8 +387,8 @@ def parse_spin_output(target_file, source_map, source_code):
             # A failed generation/build must not be mistaken for a verdict:
             # no "errors: 0" below => FAILED without a trail => the caller
             # reports an error, not a successful check.
-            print(f"RESULT: FAILED for {prop if prop else 'model'}")
-            print(f"pan generation/build failed (is gcc on PATH?):\n{gen_result.stderr}{build_result.stderr}")
+            print(f"RESULT: FAILED for {display_prop}")
+            print(f"pan generation/build failed (is gcc on PATH?):\n{display_names(gen_result.stderr + build_result.stderr)}")
             continue
         # -f: accept only weakly fair execution sequences (pan flag); "none"
         # checks all paths, "strong" never reaches here (rejected in __main__)
@@ -380,9 +396,9 @@ def parse_spin_output(target_file, source_map, source_code):
         pan_result = run_cmd(f"./pan.out -a{fair_flag} -N {prop}")
 
         if "errors: 0" in pan_result.stdout:
-            print(f"RESULT: SUCCESS for {prop if prop else 'model'}")
+            print(f"RESULT: SUCCESS for {display_prop}")
         else:
-            print(f"RESULT: FAILED for {prop if prop else 'model'}")
+            print(f"RESULT: FAILED for {display_prop}")
             print("-" * 50)
 
             if os.path.exists(local_trail) and os.path.abspath(local_trail) != os.path.abspath(target_trail):
@@ -434,6 +450,7 @@ def parse_curtis_output(model_file, channel_size, max_steps):
         step_re = re.compile(r"^    \d+\. ")
         in_cex, printed, truncated = False, 0, False
         for line in result.stdout.splitlines():
+            line = display_names(line)
             if line.startswith("  counterexample"):
                 in_cex, printed, truncated = True, 0, False
                 print(line)
@@ -448,7 +465,7 @@ def parse_curtis_output(model_file, channel_size, max_steps):
                 in_cex = False
                 print(line)
     if result.returncode == 2 and result.stderr:
-        print(result.stderr, end="")
+        print(display_names(result.stderr), end="")
     if result.returncode == 0:
         print("VERIFICATION SUCCESSFUL (Curtis)")
     else:

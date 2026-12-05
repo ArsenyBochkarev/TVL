@@ -1,0 +1,424 @@
+package Translator.Frontend
+
+import Grammar.TVLParser
+import Grammar.TVLParser.*
+import org.antlr.v4.runtime.*
+import org.antlr.v4.runtime.tree.{ParseTree, TerminalNode}
+
+import scala.collection.mutable
+import scala.jdk.CollectionConverters.*
+
+/** Expands actor families and index ranges into ordinary TVL before IR generation
+  *
+  * 1. Read the original parse tree, register specializations and select the common or specialized body for each member
+  * 2. Emit ordinary TVL tokens for the selected bodies and specifications, copying source positions
+  *    and substituting concrete identifiers for indexed references
+  * 3. Pass the token stream directly to the ANTLR parser to build the new parse tree that ASTVisitor uses to generate IR
+  */
+object MacroExpansion {
+  def expand(tree: ProgramContext, tokens: CommonTokenStream): ProgramContext =
+    new Expansion(tree, tokens).run()
+
+  private def fail(token: Token, message: String): Nothing =
+    throw new FrontendException(s"line ${token.getLine}:${token.getCharPositionInLine + 1}: $message")
+
+  def evaluate(expr: Index_exprContext, bindings: Map[String, BigInt] = Map.empty): BigInt = {
+    def unary(u: Index_unaryContext): BigInt =
+      if u.NUMBER() != null then BigInt(u.NUMBER().getText)
+      else if u.name() != null then
+        val id = u.name().getText
+        bindings.getOrElse(id, fail(u.getStart, s"unbound index '$id'"))
+      else if u.index_expr() != null then evaluate(u.index_expr(), bindings)
+      else if u.getStart.getText == "-" then -unary(u.index_unary())
+      else unary(u.index_unary())
+
+    def product(p: Index_productContext): BigInt = {
+      val factors = p.index_unary().asScala
+      factors.indices.drop(1).foldLeft(unary(factors.head)) { (value, n) =>
+        val rhs = unary(factors(n))
+        val op = p.getChild(2 * n - 1).asInstanceOf[TerminalNode].getSymbol
+        op.getText match
+          case "*" => value * rhs
+          case _ if rhs == 0 => fail(op, "division or remainder by zero")
+          case "/" => value / rhs
+          case _ => value % rhs
+      }
+    }
+
+    val sum = expr.index_sum()
+    val terms = sum.index_product().asScala
+    terms.indices.drop(1).foldLeft(product(terms.head)) { (value, n) =>
+      val rhs = product(terms(n))
+      if sum.getChild(2 * n - 1).getText == "+" then value + rhs else value - rhs
+    }
+  }
+
+  private case class Bounds(lo: BigInt, hi: BigInt) {
+    def contains(i: BigInt): Boolean = lo <= i && i <= hi
+    def values: Iterator[BigInt] = Iterator.iterate(lo)(_ + 1).takeWhile(_ <= hi)
+    override def toString: String = s"$lo..$hi"
+  }
+
+  private case class Family(name: String, binder: String, bounds: Bounds, cyclic: Boolean)
+  private case class Scope(actor: String = "", family: Option[Family] = None,
+                           bindings: Map[String, BigInt] = Map.empty, copies: List[BigInt] = Nil,
+                           allowRepeatedLabels: Boolean = false)
+  private case class Binding(name: String, bounds: Bounds)
+
+  private class Expansion(tree: ProgramContext, tokens: CommonTokenStream) {
+    private val declarations = tree.module_def().actor_def().asScala.toList
+    private val declared = mutable.Set.empty[String]
+    private val families = mutable.Map.empty[String, Family]
+    private val aliases = mutable.Map.empty[String, String]
+    private val replacements = mutable.Map.empty[(String, BigInt), Actor_defContext]
+    private val labels = mutable.Map.empty[String, mutable.LinkedHashSet[(String, List[BigInt])]]
+    private val indexedLabels = mutable.Map.empty[String, Set[String]]
+    private val output = new java.util.ArrayList[Token]()
+
+    private def reserve(name: String, origin: Token): Unit =
+      if !declared.add(name) then fail(origin, s"duplicate actor, family, or instance name '$name'")
+
+    private def registerDeclarations(): Unit = {
+      declarations.filter(_.INSTANCE() == null).foreach { d =>
+        val ref = d.actor_name()
+        val name = ref.name().getText
+        reserve(name, ref.getStart)
+        if ref.index_slot() != null then fail(ref.getStart, "an actor declaration requires a plain name")
+        Option(d.family_range()).foreach { r =>
+          val bounds = Bounds(evaluate(r.index_expr(0)), evaluate(r.index_expr(1)))
+          if bounds.lo > bounds.hi then fail(r.getStart, s"empty index range $bounds for family $name")
+          families(name) = Family(name, r.name().getText, bounds, r.CYCLIC() != null)
+        }
+      }
+      declarations.filter(_.INSTANCE() != null).foreach { d =>
+        val alias = d.alias.getText
+        reserve(alias, d.alias.getStart)
+        val ref = d.actor_name()
+        val f = family(ref)
+        val slot = ref.index_slot()
+        if slot == null then fail(ref.getStart, "specialization requires one concrete family index")
+        val index = scalar(slot, Scope())
+        checkIndex(f, index, ref.getStart)
+        if replacements.put(f.name -> index, d).isDefined then
+          fail(ref.getStart, s"duplicate specialization of ${f.name}[$index]")
+        aliases(alias) = Mangling.actor(f.name, index)
+      }
+    }
+
+    // Copy tokens to preserve their source positions, including those of generated identifiers
+    // CommonTokenStream assigns fresh token indices to the copies
+    private def emit(token: Token): Unit = output.add(new CommonToken(token))
+    private def emitAs(token: Token, kind: Int, text: String): Unit = {
+      val copy = new CommonToken(token)
+      copy.setType(kind)
+      copy.setText(text)
+      output.add(copy)
+    }
+    private def emitName(token: Token, name: String): Unit = emitAs(token, TVLParser.IDENTIFIER, name)
+    private def emitRange(start: Int, end: Int): Unit =
+      for i <- start until end do emit(tokens.get(i))
+
+    def run(): ProgramContext = {
+      registerDeclarations()
+      val module = tree.module_def()
+      val headerEnd = module.import_def().asScala.lastOption.map(_.getStop).getOrElse(module.module_name().getStop)
+      emitRange(module.getStart.getTokenIndex, headerEnd.getTokenIndex + 1)
+      declarations.filter(_.INSTANCE() == null).foreach { d =>
+        val name = d.actor_name().name().getText
+        families.get(name) match
+          case None => emitActor(d, Scope(actor = Mangling.literal(name), allowRepeatedLabels = true), d)
+          case Some(f) =>
+            f.bounds.values.foreach { i =>
+              val scope = Scope(Mangling.actor(name, i), Some(f), Map(f.binder -> i))
+              emitActor(d, scope, replacements.getOrElse(name -> i, d))
+            }
+      }
+      module.spec_def().asScala.foreach(emitSpec)
+      emit(tree.EOF().getSymbol)
+      FrontendPipeline.parse(new CommonTokenStream(new ListTokenSource(output)))
+    }
+
+    private def emitActor(decl: Actor_defContext, scope: Scope, selected: Actor_defContext): Unit = {
+      labels(scope.actor) = mutable.LinkedHashSet.empty
+      emitAs(decl.getStart, TVLParser.ACTOR, "actor")
+      emitName(decl.actor_name().getStart, scope.actor)
+      try
+        if decl.actor_list() != null then
+          emit(decl.INTERACTS().getSymbol)
+          emit(decl.WITH().getSymbol)
+          visit(decl.actor_list(), scope)
+        // The family index is in scope only in the common body
+        val bodyScope = if selected eq decl then scope else Scope(actor = scope.actor)
+        indexedLabels(scope.actor) = collectIndexedLabels(selected.block(), bodyScope.bindings.keySet)
+        visit(selected.block(), bodyScope)
+      catch case e: FrontendException =>
+        throw new FrontendException(s"${e.getMessage} (in actor ${Mangling.display(scope.actor)})")
+    }
+
+    private def family(ref: Actor_nameContext): Family = {
+      val name = ref.name().getText
+      families.getOrElse(name, fail(ref.getStart, s"unknown actor family '$name'"))
+    }
+    private def checkIndex(f: Family, i: BigInt, origin: Token): Unit =
+      if !f.bounds.contains(i) then fail(origin, s"${f.name}[$i] outside family bounds ${f.bounds}")
+
+    private def ranged(slot: Index_slotContext): Boolean =
+      slot != null && (slot.binder != null || slot.index_expr().size() == 2)
+
+    private def scalar(slot: Index_slotContext, scope: Scope): BigInt = {
+      if ranged(slot) then fail(slot.getStart, "expected a single integer index in this position")
+      evaluate(slot.index_expr(0), scope.bindings)
+    }
+
+    private def bareActor(name: String, origin: Token): String = {
+      if families.contains(name) then fail(origin, s"family '$name' requires an index")
+      aliases.getOrElse(name, Mangling.literal(name))
+    }
+
+    private def actorName(ref: Actor_nameContext, scope: Scope): String = {
+      val slot = ref.index_slot()
+      if slot == null then bareActor(ref.name().getText, ref.getStart)
+      else
+        val f = family(ref)
+        val raw = scalar(slot, scope)
+        val i = if f.cyclic && scope.family.contains(f) then
+          f.bounds.lo + (raw - f.bounds.lo).mod(f.bounds.hi - f.bounds.lo + 1)
+        else
+          checkIndex(f, raw, ref.getStart)
+          raw
+        Mangling.actor(f.name, i)
+    }
+
+    private def message(ref: Msg_nameContext, scope: Scope): String =
+      if ref.index_slot() == null then Mangling.literal(ref.name().getText)
+      else Mangling.message(ref.name().getText, scalar(ref.index_slot(), scope))
+
+    private def range(slot: Index_slotContext, scope: Scope): Bounds = {
+      if scope.family.isEmpty then fail(slot.getStart, "index ranges are available only in a family body")
+      if slot.index_expr().size() != 2 then fail(slot.getStart, "expected an inclusive index range lo..hi")
+      Bounds(evaluate(slot.index_expr(0), scope.bindings), evaluate(slot.index_expr(1), scope.bindings))
+    }
+
+    private def checkRange(f: Family, bounds: Bounds, origin: Token): Unit =
+      if bounds.lo <= bounds.hi then
+        checkIndex(f, bounds.lo, origin)
+        checkIndex(f, bounds.hi, origin)
+
+    private def children(node: ParseTree): Iterator[ParseTree] =
+      (0 until node.getChildCount).iterator.map(node.getChild)
+
+    // A branch introduces its index names even when its range yields no concrete copies
+    private def collectIndexedLabels(block: BlockContext, familyIndices: Set[String]): Set[String] = {
+      val names = Set.newBuilder[String]
+      def scan(node: ParseTree, active: Set[String]): Unit = node match {
+        case branch: Receive_caseContext =>
+          val slots = List(branch.msg_name().index_slot(), branch.actor_name().index_slot())
+          val nested = slots.filter(ranged).foldLeft(active) { (bound, slot) =>
+            if slot.binder == null then fail(slot.getStart, "a receive range requires a local index binder")
+            val name = slot.binder.getText
+            if bound.contains(name) then fail(slot.getStart, s"index '$name' is already bound in this scope")
+            bound + name
+          }
+          scan(branch.block(), nested)
+        case label: Label_defContext if active.size > familyIndices.size => names += label.getStart.getText
+        case _ => children(node).foreach(scan(_, active))
+      }
+      scan(block, familyIndices)
+      names.result()
+    }
+
+    private def visit(node: ParseTree, scope: Scope): Unit = node match {
+      case item: Block_itemContext =>
+        item.label_def().asScala.foreach(emitLabel(_, scope))
+        visit(item.statement(), scope)
+      case send: Send_stmtContext if ranged(send.actor_name().index_slot()) => emitRangedSend(send, scope)
+      case alts: Receive_alts_stmtContext => emitAlts(alts, scope)
+      case ref: Actor_nameContext => emitName(ref.getStart, actorName(ref, scope))
+      case ref: Msg_nameContext => emitName(ref.getStart, message(ref, scope))
+      case term: TerminalNode => emit(term.getSymbol)
+      case _ => children(node).foreach(visit(_, scope))
+    }
+
+    private def emitLabel(label: Label_defContext, scope: Scope): Unit = {
+      val base = label.getStart.getText
+      val name = Mangling.label(base, scope.copies)
+      val fresh = labels(scope.actor).add(base -> scope.copies)
+      if !fresh && !scope.allowRepeatedLabels then
+        fail(label.getStart, s"duplicate label ${Mangling.display(scope.actor)}.${Mangling.display(name)}")
+      emitName(label.getStart, name)
+      emit(label.getStop)
+    }
+
+    private def emitRangedSend(send: Send_stmtContext, scope: Scope): Unit = {
+      val ref = send.actor_name()
+      val slot = ref.index_slot()
+      if slot.binder != null then fail(slot.getStart, "a send destination range has no index binder")
+      val bounds = range(slot, scope)
+      val f = family(ref)
+      checkRange(f, bounds, ref.getStart)
+      val msg = message(send.msg_name(), scope)
+      bounds.values.foreach { i =>
+        emit(send.SEND().getSymbol)
+        Option(send.NUMBER()).foreach(n => emit(n.getSymbol))
+        emitName(send.msg_name().getStart, msg)
+        emit(send.TO().getSymbol)
+        emitName(ref.getStart, Mangling.actor(f.name, i))
+      }
+    }
+
+    private def branchBinding(slot: Index_slotContext, scope: Scope): Option[Binding] =
+      Option.when(ranged(slot))(Binding(slot.binder.getText, range(slot, scope)))
+
+    private def emitCase(c: Receive_caseContext, outer: Scope): Boolean = {
+      val msg = c.msg_name()
+      val src = c.actor_name()
+      val msgBinding = branchBinding(msg.index_slot(), outer)
+      val srcBinding = branchBinding(src.index_slot(), outer)
+      srcBinding.foreach(b => checkRange(family(src), b.bounds, src.getStart))
+      val bindings = msgBinding.toList ++ srcBinding.toList
+
+      def enumerate(rest: List[Binding], scope: Scope): Boolean = rest match {
+        case b :: tail =>
+          var any = false
+          b.bounds.values.foreach { index =>
+            val nested = scope.copy(bindings = scope.bindings.updated(b.name, index), copies = scope.copies :+ index)
+            if enumerate(tail, nested) then any = true
+          }
+          any
+        case Nil =>
+          val token = msgBinding.map(b => Mangling.message(msg.name().getText, scope.bindings(b.name)))
+            .getOrElse(message(msg, scope))
+          val sender = srcBinding.map(b => Mangling.actor(src.name().getText, scope.bindings(b.name)))
+            .getOrElse(actorName(src, scope))
+          emitName(msg.getStart, token)
+          emit(c.FROM().getSymbol)
+          emitName(src.getStart, sender)
+          emitRange(src.getStop.getTokenIndex + 1, c.block().getStart.getTokenIndex)
+          visit(c.block(), scope)
+          true
+      }
+      bindings.forall(b => b.bounds.lo <= b.bounds.hi) && enumerate(bindings, outer)
+    }
+
+    private def emitAlts(alts: Receive_alts_stmtContext, scope: Scope): Unit = {
+      val cases = alts.receive_case().asScala
+      emit(alts.RECEIVE().getSymbol)
+      emit(alts.ALTS().getSymbol)
+      emit(alts.getChild(2).asInstanceOf[TerminalNode].getSymbol)
+      var any = false
+      cases.foreach(c => if emitCase(c, scope) then any = true)
+      if !any then fail(alts.getStart, "receive alts must have at least one ordinary alternative after expansion")
+      Option(alts.otherwise_case()).foreach(visit(_, scope))
+      emit(alts.getStop)
+    }
+
+    private def emitSpec(spec: ParseTree): Unit = spec match {
+      case f: Formula_defContext =>
+        val string = f.STRING().getSymbol
+        val raw = string.getText
+        val rewritten = try
+          rewriteFormulaLabels(raw.substring(1, raw.length - 1), string)
+        catch
+          case e: FrontendException =>
+            val msg = e.getMessage.replaceFirst("^line [0-9]+:[0-9]+: ", "")
+            fail(string, msg)
+        emitRange(f.getStart.getTokenIndex, string.getTokenIndex)
+        emitAs(string, TVLParser.STRING, "\"" + rewritten + "\"")
+        emit(f.getStop)
+      case t: Template_property_defContext =>
+        emitName(t.getStart, t.getStart.getText)
+        emit(t.getStop)
+      case t: TerminalNode => emit(t.getSymbol)
+      case _ => children(spec).foreach(emitSpec)
+    }
+
+    /** Resolves actor.label references inside a quoted LTL or CTL formula
+      * Family members, specialization aliases and indexed branch labels use their expanded names
+      * References to standalone actors are also checked against the expanded program
+      */
+    private def rewriteFormulaLabels(formula: String, origin: Token): String = {
+      def at(pos: Int, ch: Char): Boolean = pos < formula.length && formula(pos) == ch
+      def nameStart(pos: Int): Boolean = pos < formula.length && {
+        val c = formula(pos)
+        c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+      }
+      def nameEnd(start: Int): Int = {
+        var pos = start + 1
+        while pos < formula.length && (nameStart(pos) || formula(pos).isDigit) do pos += 1
+        pos
+      }
+      def skipSpaces(start: Int): Int = {
+        var pos = start
+        while pos < formula.length && formula(pos).isWhitespace do pos += 1
+        pos
+      }
+
+      // CTL can also use brackets, as in E[A.start U B.done]. Only evaluate a bracket as arithmetic once we know it
+      // belongs to a qualified reference
+      def suffix(start: Int): (Int, List[String]) = {
+        var end = start
+        var open = skipSpaces(end)
+        val indices = List.newBuilder[String]
+        while at(open, '[') do
+          var close = open + 1
+          var depth = 1
+          while close < formula.length && depth > 0 do
+            if at(close, '[') then depth += 1
+            if at(close, ']') then depth -= 1
+            close += 1
+          if depth != 0 then throw new FrontendException("unclosed '[' in verification formula")
+          indices += formula.substring(open + 1, close - 1)
+          end = close
+          open = skipSpaces(end)
+        (end, indices.result())
+      }
+
+      val result = new StringBuilder
+      var pos = 0
+      while pos < formula.length do
+        if !nameStart(pos) then
+          result += formula(pos)
+          pos += 1
+        else
+          val actorEnd = nameEnd(pos)
+          val actor = formula.substring(pos, actorEnd)
+          val (afterActor, actorIndices) = suffix(actorEnd)
+          val dot = skipSpaces(afterActor)
+          val labelStart = skipSpaces(dot + 1)
+          if at(dot, '.') && nameStart(labelStart) then
+            val labelEnd = nameEnd(labelStart)
+            val (end, labelIndices) = suffix(labelEnd)
+            val label = formula.substring(labelStart, labelEnd)
+            val actorValues = actorIndices.map(FrontendPipeline.evaluateFormulaIndexes)
+            val labelValues = labelIndices.map(FrontendPipeline.evaluateFormulaIndexes)
+            result ++= resolveLabel(actor, actorValues, label, labelValues, origin)
+            pos = end
+          else
+            result ++= actor
+            pos = actorEnd
+      result.result()
+    }
+
+    private def resolveLabel(actor: String, actorIndices: List[BigInt], label: String,
+                             indices: List[BigInt], origin: Token): String = {
+      val concrete = actorIndices match
+        case Nil => bareActor(actor, origin)
+        case i :: Nil =>
+          val f = families.getOrElse(actor, fail(origin, s"unknown actor family '$actor'"))
+          checkIndex(f, i, origin)
+          Mangling.actor(actor, i)
+        case _ => fail(origin, s"actor '$actor' requires a single index")
+      val who = Mangling.display(concrete)
+      val known = labels.getOrElse(concrete, fail(origin, s"unknown actor '$who'"))
+      val encoded = Mangling.label(label, indices)
+      if !(label == "ACTOR_END" && indices.isEmpty) && !known.contains(label -> indices) then
+        if indices.isEmpty && indexedLabels(concrete).contains(label) then
+          val detail = known.collectFirst { case (`label`, is) if is.nonEmpty =>
+            s"for example $who.${Mangling.display(Mangling.label(label, is))}"
+          }.getOrElse("no index values exist for this actor instance")
+          fail(origin, s"label $who.$label requires indices, $detail")
+        fail(origin, s"unknown label $who.${Mangling.display(encoded)}")
+      s"$concrete.$encoded"
+    }
+  }
+}

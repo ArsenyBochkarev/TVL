@@ -1,6 +1,6 @@
 import Translator.CEGAR.*
 import Translator.CEGAR.Json.*
-import Translator.Frontend.{FrontendPipeline, FrontendResult, TVIRReader, TVIRParseException}
+import Translator.Frontend.{Mangling, FrontendException, FrontendPipeline, FrontendResult, TVIRReader, TVIRParseException}
 import Translator.Target.{TargetTranslator, *}
 import org.antlr.v4.runtime.CharStreams
 
@@ -23,6 +23,7 @@ def loadFrontendResult(input: String, debug: Boolean): FrontendResult = {
     if input.endsWith(".tvir") then TVIRReader.fromTVIRString(Files.readString(Path.of(input)))
     else FrontendPipeline.run(CharStreams.fromFileName(input), debug)
   catch
+    case e: FrontendException => die(s"$input: ${e.getMessage}", 1)
     case e: TVIRParseException =>
       println(e.getMessage)
       System.exit(1)
@@ -407,7 +408,7 @@ def cegar(args: Seq[String]): Unit =
     val (_, cout) = runCmd(Seq(
       "curtis", "validate", concreteTvir.toString, traceJson.toString,
       "--channel-size", opts.channelSize.toString))
-    println(cout)
+    println(Mangling.displayText(cout))
     val verdict = Verdict.parse(cout).getOrElse {
       die("curtis produced no verdict line", 1)
     }
@@ -436,7 +437,7 @@ def cegar(args: Seq[String]): Unit =
         if already then
           concreteFallback(s"culprit ($actor, $node) is already blacklisted - no progress", it + 1)
         println(s"[cegar] SPURIOUS at step ${verdict.step.getOrElse("?")} " +
-                s"(actor=$actor, node=$node) - refined, retrying")
+                s"(actor=${Mangling.display(actor)}, node=$node) - refined, retrying")
 
   concreteFallback(s"iteration budget (${opts.iterations}) exhausted", opts.iterations + 1)
 

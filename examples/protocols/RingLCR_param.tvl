@@ -1,0 +1,41 @@
+module Ring
+
+actors [i in 1..4 cyclic] R {
+	choose {
+		// An active candidate announces its ID and discards smaller IDs
+		snt: send L[i] to R[i+1]
+		repeat {
+			receive alts {
+				L[j in 1..i-1] from R[i-1] => { skip }
+				L[i] from R[i-1] => {
+					me: send Stop to R[i+1]
+					receive Stop from R[i-1]
+					break
+				}
+				L[j in i+1..4] from R[i-1] => { send L[j] to R[i+1] }
+				Stop from R[i-1] => { send Stop to R[i+1]; nme: break }
+			}
+		}
+	} or {
+		// A passive node forwards every other node's ID
+		repeat {
+			receive alts {
+				L[j in 1..i-1] from R[i-1] => { send L[j] to R[i+1] }
+				L[i] from R[i-1] => {
+					send Stop to R[i+1]
+					receive Stop from R[i-1]
+					break
+				}
+				L[j in i+1..4] from R[i-1] => { send L[j] to R[i+1] }
+				Stop from R[i-1] => { send Stop to R[i+1]; break }
+			}
+		}
+	}
+}
+
+specs {
+	ltl SingleLeader: "G ((R[1].me -> (!R[2].me && !R[3].me && !R[4].me)) && (R[2].me -> (!R[1].me && !R[3].me && !R[4].me)) && (R[3].me -> (!R[1].me && !R[2].me && !R[4].me)) && (R[4].me -> (!R[1].me && !R[2].me && !R[3].me)))";
+	ltl LeaderElected: "G ((R[1].snt || R[2].snt || R[3].snt || R[4].snt) -> F (R[1].me || R[2].me || R[3].me || R[4].me))";
+	ltl MaxIdWins: "G (R[4].snt -> F R[4].me)";
+	ltl ProtocolFinishes: "G ((R[1].snt || R[2].snt || R[3].snt || R[4].snt) -> F (R[1].ACTOR_END && R[2].ACTOR_END && R[3].ACTOR_END && R[4].ACTOR_END))";
+}

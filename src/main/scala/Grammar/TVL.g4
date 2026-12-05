@@ -6,32 +6,36 @@ grammar TVL;
 
 program: module_def EOF;
 module_def: MODULE module_name (import_def)* (actor_def)* (spec_def)*;
-module_name: IDENTIFIER;
+module_name: name;
 
 // 'import <module>'
 // 'import <module>.<actor>'
 import_def: IMPORT import_path;
-import_path: IDENTIFIER ('.' IDENTIFIER)?;
+import_path: name ('.' name)?;
 
 // actor <actor name> { ... }
 // actor <actor name> interacts with <actor name>, <actor name>,... { ... }
-actor_def: ACTOR actor_name (INTERACTS WITH actor_list)? block;
+// actors [i in lo..hi] <family name> { ... }
+actor_def: (ACTOR | ACTORS family_range) actor_name (INTERACTS WITH actor_list)? block
+         | INSTANCE alias=name OF actor_name block;
+family_range: '[' name IN index_expr '..' index_expr CYCLIC? ']';
 
-actor_name: IDENTIFIER;
-actor_list: IDENTIFIER (',' IDENTIFIER)*;
+// The new contextual keywords can still be used as names
+name: IDENTIFIER | ACTORS | CYCLIC | IN | INSTANCE | OF;
+actor_name: name ('[' index_slot ']')?;
+actor_list: actor_name (',' actor_name)*;
 
 spec_def: SPECS '{' (formula_def | template_property_def)* '}';
 // E.g. `ltl MyProp: "[] (A -> <> B)";`
 formula_def: logic_type formula_name ':' STRING ';';
 logic_type: LTL | CTL;
-formula_name: IDENTIFIER;
+formula_name: name;
 // E.g. `FinishingProperty;`
-template_property_def: IDENTIFIER ';';
+template_property_def: name ';';
 
-block: '{' (labeled_statement SEMI?)* '}';
-
-labeled_statement: label_def? statement;
-label_def: IDENTIFIER ':';
+block: '{' block_item* '}';
+block_item: label_def* statement SEMI?;
+label_def: name ':';
 statement:
       send_stmt
     | receive_stmt
@@ -45,12 +49,17 @@ statement:
 
 // send <msg name> to <actor name>
 send_stmt: SEND (NUMBER)? msg_name TO actor_name;
-msg_name: IDENTIFIER;
+msg_name: name ('[' index_slot ']')?;
+index_slot: (binder=name IN)? index_expr ('..' index_expr)?;
+index_expr: index_sum;
+index_sum: index_product (('+' | '-') index_product)*;
+index_product: index_unary (('*' | '/' | '%') index_unary)*;
+index_unary: ('+' | '-') index_unary | NUMBER | name | '(' index_expr ')';
 
 // receive <msg name> from <actor name>
 receive_stmt: RECEIVE (NUMBER)? msg_name FROM actor_name;
 // receive alts { <msg name> from <actor name> => { ... }... }
-receive_alts_stmt: RECEIVE ALTS '{' (receive_case)+ (otherwise_case)? '}';
+receive_alts_stmt: RECEIVE ALTS '{' receive_case* otherwise_case? '}';
 receive_case: msg_name FROM actor_name '=>' block;
 otherwise_case: OTHERWISE '=>' block;
 
@@ -70,6 +79,11 @@ parallel_stmt: PARALLEL block (AND block)+;
 MODULE: 'module';
 IMPORT: 'import';
 ACTOR: 'actor';
+ACTORS: 'actors';
+CYCLIC: 'cyclic';
+IN: 'in';
+INSTANCE: 'instance';
+OF: 'of';
 INTERACTS: 'interacts';
 WITH: 'with';
 SEND: 'send';
@@ -95,5 +109,5 @@ IDENTIFIER: [a-zA-Z_] [a-zA-Z0-9_]*;
 NUMBER: [0-9]+;
 STRING: '"' (~["\\] | '\\' .)* '"';
 WS: [ \t\r\n]+ -> skip;
-COMMENT: '//' .*? '\n' -> skip;
+COMMENT: '//' ~[\r\n]* -> skip;
 BLOCK_COMMENT: '/*' .*? '*/' -> skip;

@@ -25,6 +25,32 @@ actor Sender interacts with Receiver {
 ```
 Checking correctness of actors usage is a TODO. Currently it is not used.
 
+### Actor families and specializations
+
+`actors` declares an indexed family. For example, `actors [i in 1..3] R` declares three independent actors, `R[1]`, `R[2]` and `R[3]`. Each has its own program counter and queues. TVL substitutes the value of `i` into the body of each member before generating IR.
+
+```tvl
+module Ring
+
+actors [i in 1..3 cyclic] R {
+    send Token[i] to R[i+1]
+}
+
+instance Head of R[1] {
+    start: send Token[1] to R[2]
+}
+```
+
+`instance Head of R[1]` replaces the whole body of `R[1]`. The specialization name is an alias of user's choice. `Head` and `R[1]` address the same actor in sends, receives, interaction lists and specifications. An index can have one specialization. Only the selected body is expanded, and the family index is available only in the family's own declaration. In the example above, `R[3]` sends to `R[1]`, whose replacement body sends to `R[2]`.
+
+Indices are evaluated during expansion. Expressions support parentheses, unary `+` and `-`, and the binary integer operators `+`, `-`, `*`, `/` and `%`. Division truncates toward zero, and a zero divisor is an error. Actor families are the only place where indexes are allowed.
+
+By default, an address outside the declared interval is an error. To enable wraparound, place `cyclic` after the upper bound, inside the brackets. In the common body, references to individual members of the same family then wrap at both ends. For example, in the ring above `R[i+1]` at `i = 3` denotes `R[1]`. References from another family, a specialization, a standalone actor or a specification are checked against the declared bounds.
+
+### Indexed messages
+
+`Token[2]` names a message token. Its identity is the base name and the integer index. Every occurrence denotes the same token in a send, receive or receive alternative, whichever actor sends or receives it. `Token`, `Token[1]` and `Token[2]` are three distinct tokens. In an actors family, `send Token[i+1] to R[i]` computes the message index and the receiver independently.
+
 ### `specs`
 A dedicated block to define verification properties. Supports user-defined `ltl` and `ctl` formulas, as well as template properties (e.g., `FinishingProperty`).
 ```
@@ -37,10 +63,12 @@ For a detailed description of specifications see [specifications](../specificati
 
 ## Statements
 ### Labels
-Any statement can be preceded by a label, which is used in verification properties to check the actor's program counter.
+Labels name positions in an actor's execution for use in verification properties. Each label refers to the next statement in the same block after expansion. If a standalone `actor` declares the same label more than once, references resolve to the last occurrence in source order. Within a family member, including a specialization, each expanded label name must be unique. Different actors can reuse the same label name.
 ```
-start_label: send Msg to Receiver;
+ready: start_label: send Msg to Receiver;
 ```
+Both labels in this example refer to the same send. A label with no following statement in its block is an error.
+
 Some labels' names can be used to construct a template-based specifications, see [label-based.md](../specifications/label-based.md) document.
 
 ### `send`
@@ -50,6 +78,10 @@ send Msg to Receiver;
 send 3 Msg to Receiver; // Sends 'Msg' 3 times sequentially
 ```
 
+In the common body of an actor family, `send Msg to R[lo..hi]` sends the same token to each recipient in ascending order, including both endpoints. For example, `send Echo to R[1..3]` expands to three separate sends to `R[1]`, `R[2]` and `R[3]`. Other actors can run between these steps. Every recipient in a nonempty range must exist. Labels before a nonempty ranged send refer to its first send.
+
+If `lo > hi`, the range is empty and the send contributes no statements for that family member. Any labels before it refer to the next statement in the same block. If the empty send ends the block, it is valid only when there are no labels waiting for a statement.
+
 ### `receive`
 Blocks the actor's execution until the specified message arrives at the head of the queue from the specified actor. Optionally supports repeating the receive operation `N` times sequentially.
 ```
@@ -58,7 +90,7 @@ receive 2 Msg from Sender; // Waits to receive 'Msg' twice sequentially
 ```
 
 ### `receive alts`
-A branching construct that waits for one of several possible messages. The first matching message at the head of a queue triggers its corresponding block. If no messages match and the `otherwise` block is provided, it is executed instead. If `otherwise` is omitted, the actor blocks until one of the specified messages arrives.
+A branching construct that waits for one of several possible messages. The actor chooses one enabled branch whose message matches the head of its queue. If no messages match and the `otherwise` block is provided, it is executed instead. If `otherwise` is omitted, the actor blocks until one of the specified messages arrives.
 ```
 receive alts {
     MsgA from Sender1 => {
@@ -72,6 +104,31 @@ receive alts {
     }
 }
 ```
+
+In the common body of a family, a branch can bind an index on its message, its sender, or both. For a family declared as `actors [i in 1..4] R`, the following branch has four alternatives. For each value of `j`, it accepts `Vote[j]` from either of the two senders, then forwards that token to `R[i]`.
+
+```tvl
+receive alts {
+    Vote[j in 1..2] from R[k in 3..4] => {
+        seen: send Vote[j] to R[i]
+    }
+}
+```
+
+An index bound on either the message or the sender can be used in both fields and in that branch's body. For example, `Vote[j] from R[j in 1..4]` accepts each token only from its correspondingly numbered sender. A nested branch can use the enclosing indices. Sibling branches may reuse an index name. Rebinding an index that is already in scope is an error.
+
+Range is set directly on the message or sender. Both ranges in one header are independent. Their bounds can use the family index and any indices bound by enclosing branches. A reversed range has zero alternatives. Every enumerated sender must exist. At least one ordinary alternative must remain after expansion, error otherwise. A single trailing `otherwise` applies to the whole receive.
+
+To name a label in a ranged branch, each enclosing branch is referenced through indexes, outermost first. Within one header, the message index precedes the sender index. The four alternatives of the single receive in `R[2]` each lead to a separate copy of the labeled send.
+
+| Message received | Sender | Reference to the label |
+|---|---|---|
+| `Vote[1]` | `R[3]` | `R[2].seen[1][3]` |
+| `Vote[1]` | `R[4]` | `R[2].seen[1][4]` |
+| `Vote[2]` | `R[3]` | `R[2].seen[2][3]` |
+| `Vote[2]` | `R[4]` | `R[2].seen[2][4]` |
+
+All indices should be provided, even when a range has a single value. Each resulting label must identify one statement per actor.
 
 ### `choose`
 Nondeterministically selects one of the provided execution branches.
