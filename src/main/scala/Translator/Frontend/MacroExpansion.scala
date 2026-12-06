@@ -8,7 +8,7 @@ import org.antlr.v4.runtime.tree.{ParseTree, TerminalNode}
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 
-/** Expands actor families and index ranges into ordinary TVL before IR generation
+/** Expands actor families, index ranges and shared receive branches into ordinary TVL before IR generation
   *
   * 1. Read the original parse tree, register specializations and select the common or specialized body for each member
   * 2. Emit ordinary TVL tokens for the selected bodies and specifications, copying source positions
@@ -210,20 +210,24 @@ object MacroExpansion {
     // A branch introduces its index names even when its range yields no concrete copies
     private def collectIndexedLabels(block: BlockContext, familyIndices: Set[String]): Set[String] = {
       val names = Set.newBuilder[String]
-      def scan(node: ParseTree, active: Set[String]): Unit = node match {
+      def scan(node: ParseTree, active: Set[String], copied: Boolean): Unit = node match {
         case branch: Receive_caseContext =>
-          val slots = List(branch.msg_name().index_slot(), branch.actor_name().index_slot())
-          val nested = slots.filter(ranged).foldLeft(active) { (bound, slot) =>
-            if slot.binder == null then fail(slot.getStart, "a receive range requires a local index binder")
-            val name = slot.binder.getText
-            if bound.contains(name) then fail(slot.getStart, s"index '$name' is already bound in this scope")
-            bound + name
-          }
-          scan(branch.block(), nested)
-        case label: Label_defContext if active.size > familyIndices.size => names += label.getStart.getText
-        case _ => children(node).foreach(scan(_, active))
+          val headers = branch.receive_header().asScala
+          // A binder in the shared block must avoid the names reserved by any of its headers
+          val nested = headers.iterator.flatMap { header =>
+            val slots = List(header.msg_name().index_slot(), header.actor_name().index_slot())
+            slots.filter(ranged).foldLeft(active) { (bound, slot) =>
+              if slot.binder == null then fail(slot.getStart, "a receive range requires a local index binder")
+              val name = slot.binder.getText
+              if bound.contains(name) then fail(slot.getStart, s"index '$name' is already bound in this scope")
+              bound + name
+            }
+          }.toSet
+          scan(branch.block(), nested, copied || headers.size > 1 || nested != active)
+        case label: Label_defContext if copied => names += label.getStart.getText
+        case _ => children(node).foreach(scan(_, active, copied))
       }
-      scan(block, familyIndices)
+      scan(block, familyIndices, copied = false)
       names.result()
     }
 
@@ -243,8 +247,10 @@ object MacroExpansion {
       val base = label.getStart.getText
       val name = Mangling.label(base, scope.copies)
       val fresh = labels(scope.actor).add(base -> scope.copies)
-      if !fresh && !scope.allowRepeatedLabels then
-        fail(label.getStart, s"duplicate label ${Mangling.display(scope.actor)}.${Mangling.display(name)}")
+      if !fresh then
+        val qualified = s"${Mangling.display(scope.actor)}.${Mangling.display(name)}"
+        if scope.copies.nonEmpty then fail(label.getStart, s"ambiguous label $qualified, please duplicate the branch")
+        if !scope.allowRepeatedLabels then fail(label.getStart, s"duplicate label $qualified")
       emitName(label.getStart, name)
       emit(label.getStop)
     }
@@ -269,9 +275,9 @@ object MacroExpansion {
     private def branchBinding(slot: Index_slotContext, scope: Scope): Option[Binding] =
       Option.when(ranged(slot))(Binding(slot.binder.getText, range(slot, scope)))
 
-    private def emitCase(c: Receive_caseContext, outer: Scope): Boolean = {
-      val msg = c.msg_name()
-      val src = c.actor_name()
+    private def emitCase(header: Receive_headerContext, body: BlockContext, outer: Scope): Boolean = {
+      val msg = header.msg_name()
+      val src = header.actor_name()
       val msgBinding = branchBinding(msg.index_slot(), outer)
       val srcBinding = branchBinding(src.index_slot(), outer)
       srcBinding.foreach(b => checkRange(family(src), b.bounds, src.getStart))
@@ -291,10 +297,10 @@ object MacroExpansion {
           val sender = srcBinding.map(b => Mangling.actor(src.name().getText, scope.bindings(b.name)))
             .getOrElse(actorName(src, scope))
           emitName(msg.getStart, token)
-          emit(c.FROM().getSymbol)
+          emit(header.FROM().getSymbol)
           emitName(src.getStart, sender)
-          emitRange(src.getStop.getTokenIndex + 1, c.block().getStart.getTokenIndex)
-          visit(c.block(), scope)
+          emit(header.arrow)
+          visit(body, scope)
           true
       }
       bindings.forall(b => b.bounds.lo <= b.bounds.hi) && enumerate(bindings, outer)
@@ -306,7 +312,14 @@ object MacroExpansion {
       emit(alts.ALTS().getSymbol)
       emit(alts.getChild(2).asInstanceOf[TerminalNode].getSymbol)
       var any = false
-      cases.foreach(c => if emitCase(c, scope) then any = true)
+      cases.foreach { group =>
+        val headers = group.receive_header().asScala
+        headers.zipWithIndex.foreach { (header, index) =>
+          val headerScope =
+            if headers.size == 1 then scope else scope.copy(copies = scope.copies :+ BigInt(index + 1))
+          if emitCase(header, group.block(), headerScope) then any = true
+        }
+      }
       if !any then fail(alts.getStart, "receive alts must have at least one ordinary alternative after expansion")
       Option(alts.otherwise_case()).foreach(visit(_, scope))
       emit(alts.getStop)

@@ -9,22 +9,25 @@ actor R1 {
             send Two2 to R2
             receive alts {
                 Two1 from R4 => { send One2 to R2 } 
-                Two2 from R4 => { break } Two3 from R4 => { break } Two4 from R4 => { break }
+                Two2 from R4 =>
+                Two3 from R4 =>
+                Two4 from R4 => { break }
             }
         }
         One3 from R4 => {
             send Two3 to R2
             receive alts {
-                Two1 from R4 => { send One3 to R2 }
+                Two1 from R4 =>
                 Two2 from R4 => { send One3 to R2 }
-                Two3 from R4 => { break } Two4 from R4 => { break }
+                Two3 from R4 =>
+                Two4 from R4 => { break }
             }
         }
         One4 from R4 => {
             send Two4 to R2
             receive alts {
-                Two1 from R4 => { send One4 to R2; receive alts { One4 from R4 => { send Win4 to R2; break } } }
-                Two2 from R4 => { send One4 to R2; receive alts { One4 from R4 => { send Win4 to R2; break } } }
+                Two1 from R4 =>
+                Two2 from R4 =>
                 Two3 from R4 => { send One4 to R2; receive alts { One4 from R4 => { send Win4 to R2; break } } }
                 Two4 from R4 => { break }
             }
@@ -58,24 +61,27 @@ actor R2 {
         One1 from R1 => {
             send Two1 to R3
             receive alts {
-                Two1 from R1 => { break } Two2 from R1 => { break }
-                Two3 from R1 => { break } Two4 from R1 => { break }
+                Two1 from R1 =>
+                Two2 from R1 =>
+                Two3 from R1 =>
+                Two4 from R1 => { break }
             }
         }
         One2 from R1 => { me: send Win2 to R3; break }
         One3 from R1 => {
             send Two3 to R3
             receive alts {
-                Two1 from R1 => { send One3 to R3 }
+                Two1 from R1 =>
                 Two2 from R1 => { send One3 to R3 }
-                Two3 from R1 => { break } Two4 from R1 => { break }
+                Two3 from R1 =>
+                Two4 from R1 => { break }
             }
         }
         One4 from R1 => {
             send Two4 to R3
             receive alts {
-                Two1 from R1 => { send One4 to R3; receive alts { One4 from R1 => { send Win4 to R3; break } } }
-                Two2 from R1 => { send One4 to R3; receive alts { One4 from R1 => { send Win4 to R3; break } } }
+                Two1 from R1 =>
+                Two2 from R1 =>
                 Two3 from R1 => { send One4 to R3; receive alts { One4 from R1 => { send Win4 to R3; break } } }
                 Two4 from R1 => { break }
             }
@@ -109,23 +115,27 @@ actor R3 {
         One1 from R2 => {
             send Two1 to R4
             receive alts {
-                Two1 from R2 => { break } Two2 from R2 => { break }
-                Two3 from R2 => { break } Two4 from R2 => { break }
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 =>
+                Two4 from R2 => { break }
             }
         }
         One2 from R2 => {
             send Two2 to R4
             receive alts {
-                Two1 from R2 => { break } Two2 from R2 => { break }
-                Two3 from R2 => { break } Two4 from R2 => { break }
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 =>
+                Two4 from R2 => { break }
             }
         }
         One3 from R2 => { me: send Win3 to R4; break }
         One4 from R2 => {
             send Two4 to R4
             receive alts {
-                Two1 from R2 => { send One4 to R4; receive alts { One4 from R2 => { send Win4 to R4; break } } }
-                Two2 from R2 => { send One4 to R4; receive alts { One4 from R2 => { send Win4 to R4; break } } }
+                Two1 from R2 =>
+                Two2 from R2 =>
                 Two3 from R2 => { send One4 to R4; receive alts { One4 from R2 => { send Win4 to R4; break } } }
                 Two4 from R2 => { break }
             }
@@ -159,22 +169,28 @@ actor R4 {
         One1 from R3 => {
             send Two1 to R1
             receive alts {
-                Two1 from R3 => { break } Two2 from R3 => { break }
-                Two3 from R3 => { break } Two4 from R3 => { break }
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 => { break }
             }
         }
         One2 from R3 => {
             send Two2 to R1
             receive alts {
-                Two1 from R3 => { break } Two2 from R3 => { break }
-                Two3 from R3 => { break } Two4 from R3 => { break }
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 => { break }
             }
         }
         One3 from R3 => {
             send Two3 to R1
             receive alts {
-                Two1 from R3 => { break } Two2 from R3 => { break }
-                Two3 from R3 => { break } Two4 from R3 => { break }
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 => { break }
             }
         }
         One4 from R3 => { me: send Win4 to R1; break }

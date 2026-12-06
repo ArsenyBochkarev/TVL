@@ -29,7 +29,7 @@ Checking correctness of actors usage is a TODO. Currently it is not used.
 
 `actors` declares an indexed family. For example, `actors [i in 1..3] R` declares three independent actors, `R[1]`, `R[2]` and `R[3]`. Each has its own program counter and queues. TVL substitutes the value of `i` into the body of each member before generating IR.
 
-```tvl
+```
 module Ring
 
 actors [i in 1..3 cyclic] R {
@@ -43,7 +43,7 @@ instance Head of R[1] {
 
 `instance Head of R[1]` replaces the whole body of `R[1]`. The specialization name is an alias of user's choice. `Head` and `R[1]` address the same actor in sends, receives, interaction lists and specifications. An index can have one specialization. Only the selected body is expanded, and the family index is available only in the family's own declaration. In the example above, `R[3]` sends to `R[1]`, whose replacement body sends to `R[2]`.
 
-Indices are evaluated during expansion. Expressions support parentheses, unary `+` and `-`, and the binary integer operators `+`, `-`, `*`, `/` and `%`. Division truncates toward zero, and a zero divisor is an error. Actor families are the only place where indexes are allowed.
+Indices are evaluated during expansion. Expressions support parentheses, unary `+` and `-`, and the binary integer operators `+`, `-`, `*`, `/` and `%`. Division truncates toward zero, and a zero divisor is an error. Index ranges in statements are available only in the common body of an actor family.
 
 By default, an address outside the declared interval is an error. To enable wraparound, place `cyclic` after the upper bound, inside the brackets. In the common body, references to individual members of the same family then wrap at both ends. For example, in the ring above `R[i+1]` at `i = 3` denotes `R[1]`. References from another family, a specialization, a standalone actor or a specification are checked against the declared bounds.
 
@@ -63,7 +63,7 @@ For a detailed description of specifications see [specifications](../specificati
 
 ## Statements
 ### Labels
-Labels name positions in an actor's execution for use in verification properties. Each label refers to the next statement in the same block after expansion. If a standalone `actor` declares the same label more than once, references resolve to the last occurrence in source order. Within a family member, including a specialization, each expanded label name must be unique. Different actors can reuse the same label name.
+Labels name positions in an actor's execution for use in verification properties. Each label refers to the next statement in the same block after expansion. If a standalone `actor` declares the same unindexed label more than once, references resolve to the last occurrence in source order. Indexed labels must be unique within an actor. Within a family member, including a specialization, each expanded label name must be unique. Different actors can reuse the same label name.
 ```
 ready: start_label: send Msg to Receiver;
 ```
@@ -105,9 +105,23 @@ receive alts {
 }
 ```
 
+Consecutive headers ending in `=>` can share an instruction block. This macro is then expanded in source order, giving each concrete alternative its own copy of the block. If present, `otherwise` must be the final alternative and requires a separate block. In the example below, receiving either message sends one acknowledgement.
+
+```
+actor Receiver {
+    waiting: receive alts {
+        Ping from Sender =>
+        Pong from Sender => { reply: send Ack to Sender }
+        otherwise => { skip }
+    }
+}
+```
+
+`Receiver.waiting` names the receive itself. In a verification formula, `Receiver.reply[1]` names the send after `Ping` and `Receiver.reply[2]` the send after `Pong`. Header positions start at 1 within each group. A single-header group adds no position index.
+
 In the common body of a family, a branch can bind an index on its message, its sender, or both. For a family declared as `actors [i in 1..4] R`, the following branch has four alternatives. For each value of `j`, it accepts `Vote[j]` from either of the two senders, then forwards that token to `R[i]`.
 
-```tvl
+```
 receive alts {
     Vote[j in 1..2] from R[k in 3..4] => {
         seen: send Vote[j] to R[i]
@@ -116,6 +130,8 @@ receive alts {
 ```
 
 An index bound on either the message or the sender can be used in both fields and in that branch's body. For example, `Vote[j] from R[j in 1..4]` accepts each token only from its correspondingly numbered sender. A nested branch can use the enclosing indices. Sibling branches may reuse an index name. Rebinding an index that is already in scope is an error.
+
+Grouped headers bind their indices independently. Each copy of the shared block can use the indices of its own header and enclosing scopes. For example, if only the first header binds `j`, using `j` in the shared block is an error when the second header produces a copy.
 
 Range is set directly on the message or sender. Both ranges in one header are independent. Their bounds can use the family index and any indices bound by enclosing branches. A reversed range has zero alternatives. Every enumerated sender must exist. At least one ordinary alternative must remain after expansion, error otherwise. A single trailing `otherwise` applies to the whole receive.
 
@@ -129,6 +145,8 @@ To name a label in a ranged branch, each enclosing branch is referenced through 
 | `Vote[2]` | `R[4]` | `R[2].seen[2][4]` |
 
 All indices should be provided, even when a range has a single value. Each resulting label must identify one statement per actor.
+
+For a grouped header, the header position comes before the message and sender indices. For example, `M from B => N[j in 5..6] from C => { seen: skip }` produces `seen[1]`, `seen[2][5]` and `seen[2][6]`. A header with an empty range keeps its position, so later headers keep their numbers. Nested groups and ranges append indices from the outermost header to the innermost. If two copies produce the same indexed label in one actor, an error is thrown.
 
 ### `choose`
 Nondeterministically selects one of the provided execution branches.

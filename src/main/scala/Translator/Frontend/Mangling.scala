@@ -6,7 +6,7 @@ import java.util.HexFormat
 /** Encodes some of TVL names:
   * - actor family members (`A[2]`),
   * - indexed messages (`Ping[2]`) and
-  * - labels copied by ranged receive alternatives (`seen[1][3]`)
+  * - labels copied by grouped or ranged receive alternatives (`seen[1][3]`)
   *
   * Plain actor, message, label and user-defined property names keep their spelling unless they
   * contain `TVLx`. Such names are escaped to avoid collisions with generated identifiers

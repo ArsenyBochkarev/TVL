@@ -58,9 +58,10 @@ index_unary: ('+' | '-') index_unary | NUMBER | name | '(' index_expr ')';
 
 // receive <msg name> from <actor name>
 receive_stmt: RECEIVE (NUMBER)? msg_name FROM actor_name;
-// receive alts { <msg name> from <actor name> => { ... }... }
+// Consecutive receive headers share the block that follows them
 receive_alts_stmt: RECEIVE ALTS '{' receive_case* otherwise_case? '}';
-receive_case: msg_name FROM actor_name '=>' block;
+receive_case: receive_header+ block;
+receive_header: msg_name FROM actor_name arrow='=>';
 otherwise_case: OTHERWISE '=>' block;
 
 // choose { ... } or { ... }...

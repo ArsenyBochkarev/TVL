@@ -9,15 +9,15 @@ actors [i in 1..4] N {
         // The node counts its own ECHO and waits for two more
         repeat 2 {
             receive alts {
-                ECHO from N[j in 1..i-1] => { skip }
+                ECHO from N[j in 1..i-1] =>
                 ECHO from N[j in i+1..4] => { skip }
             }
         }
     } or {
         wait_echos: repeat 2 {
             receive alts {
-                INIT from Sender => { skip }
-                ECHO from N[j in 1..i-1] => { skip }
+                INIT from Sender =>
+                ECHO from N[j in 1..i-1] =>
                 ECHO from N[j in i+1..4] => { skip }
             }
         }
@@ -39,16 +39,16 @@ instance Sender of N[1] {
 
         wait_echos: repeat 2 {
             receive alts {
-                ECHO from N[2] => { skip }
-                ECHO from N[3] => { skip }
+                ECHO from N[2] =>
+                ECHO from N[3] =>
                 ECHO from N[4] => { skip }
             }
         }
     } or {
         n_init: repeat 2 {
             receive alts {
-                ECHO from N[2] => { skip }
-                ECHO from N[3] => { skip }
+                ECHO from N[2] =>
+                ECHO from N[3] =>
                 ECHO from N[4] => { skip }
             }
         }

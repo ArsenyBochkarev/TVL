@@ -8,25 +8,15 @@ actor N1 {
     choose {
         wait_echo1: repeat {
             receive alts {
-                ECHO from N2 => { break }
-                ECHO from N3 => { break }
+                ECHO from N2 =>
+                ECHO from N3 =>
                 ECHO from N4 => { break }
             }
         }
         wait_echo3: repeat {
             receive alts {
-                ECHO from N2 => {
-                    send VOTE to N2
-                    send VOTE to N3
-                    send VOTE to N4
-                    break
-                }
-                ECHO from N3 => {
-                    send VOTE to N2
-                    send VOTE to N3
-                    send VOTE to N4
-                    break
-                }
+                ECHO from N2 =>
+                ECHO from N3 =>
                 ECHO from N4 => {
                     send VOTE to N2
                     send VOTE to N3
@@ -38,39 +28,31 @@ actor N1 {
         // Two more votes (one is N1's own)
         after_vote: repeat {
             receive alts {
-                VOTE from N2 => { break }
-                VOTE from N3 => { break }
+                VOTE from N2 =>
+                VOTE from N3 =>
                 VOTE from N4 => { break }
             }
         }
         wait_deliver: repeat {
             receive alts {
-                VOTE from N2 => { break }
-                VOTE from N3 => { break }
+                VOTE from N2 =>
+                VOTE from N3 =>
                 VOTE from N4 => { break }
             }
         }
     } or {
         wait_vote1: repeat {
             receive alts {
-                VOTE from N2 => { break }
-                VOTE from N3 => { break }
+                VOTE from N2 =>
+                VOTE from N3 =>
                 VOTE from N4 => { break }
             }
         }
         wait_vote2: repeat {
             receive alts {
                 // Two votes + N1 vote (actor knows its vote) -> deliver
-                VOTE from N2 => {
-                    send VOTE to N2
-                    send VOTE to N3
-                    send VOTE to N4
-                }
-                VOTE from N3 => {
-                    send VOTE to N2
-                    send VOTE to N3
-                    send VOTE to N4
-                }
+                VOTE from N2 =>
+                VOTE from N3 =>
                 VOTE from N4 => {
                     send VOTE to N2
                     send VOTE to N3
@@ -91,25 +73,15 @@ actor N2 {
 
         wait_echo1: repeat {
             receive alts {
-                ECHO from N1 => { break }
-                ECHO from N3 => { break }
+                ECHO from N1 =>
+                ECHO from N3 =>
                 ECHO from N4 => { break }
             }
         }
         wait_echo2: repeat {
             receive alts {
-                ECHO from N1 => {
-                    send VOTE to N1
-                    send VOTE to N3
-                    send VOTE to N4
-                    break
-                }
-                ECHO from N3 => {
-                    send VOTE to N1
-                    send VOTE to N3
-                    send VOTE to N4
-                    break
-                }
+                ECHO from N1 =>
+                ECHO from N3 =>
                 ECHO from N4 => {
                     send VOTE to N1
                     send VOTE to N3
@@ -120,40 +92,30 @@ actor N2 {
         }
         after_vote: repeat {
             receive alts {
-                VOTE from N1 => { break }
-                VOTE from N3 => { break }
+                VOTE from N1 =>
+                VOTE from N3 =>
                 VOTE from N4 => { break }
             }
         }
         wait_deliver: repeat {
             receive alts {
-                VOTE from N1 => { break }
-                VOTE from N3 => { break }
+                VOTE from N1 =>
+                VOTE from N3 =>
                 VOTE from N4 => { break }
             }
         }
     } or {
         start_vote: repeat {
             receive alts {
-                VOTE from N1 => { break }
-                VOTE from N3 => { break }
+                VOTE from N1 =>
+                VOTE from N3 =>
                 VOTE from N4 => { break }
             }
         }
         wait_vote2: repeat {
             receive alts {
-                VOTE from N1 => {
-                    send VOTE to N1
-                    send VOTE to N3
-                    send VOTE to N4
-                    break
-                }
-                VOTE from N3 => {
-                    send VOTE to N1
-                    send VOTE to N3
-                    send VOTE to N4
-                    break
-                }
+                VOTE from N1 =>
+                VOTE from N3 =>
                 VOTE from N4 => {
                     send VOTE to N1
                     send VOTE to N3
@@ -173,21 +135,17 @@ actor N3 {
         send ECHO to N2
         send ECHO to N4
 
-        wait_echo1: repeat { receive alts { ECHO from N1 => { break } ECHO from N2 => { break } ECHO from N4 => { break } } }
+        wait_echo1: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N4 => { break }
+            }
+        }
         wait_echo2: repeat {
             receive alts {
-                ECHO from N1 => {
-                    send VOTE to N1
-                    send VOTE to N2
-                    send VOTE to N4
-                    break
-                }
-                ECHO from N2 => {
-                    send VOTE to N1
-                    send VOTE to N2
-                    send VOTE to N4
-                    break
-                }
+                ECHO from N1 =>
+                ECHO from N2 =>
                 ECHO from N4 => {
                     send VOTE to N1
                     send VOTE to N2
@@ -198,34 +156,30 @@ actor N3 {
         }
         after_vote: repeat {
             receive alts {
-                VOTE from N1 => { break }
-                VOTE from N2 => { break }
+                VOTE from N1 =>
+                VOTE from N2 =>
                 VOTE from N4 => { break }
             }
         }
         wait_deliver: repeat {
             receive alts {
-                VOTE from N1 => { break }
-                VOTE from N2 => { break }
+                VOTE from N1 =>
+                VOTE from N2 =>
                 VOTE from N4 => { break }
             }
         }
     } or {
-        start_vote: repeat { receive alts { VOTE from N1 => { break } VOTE from N2 => { break } VOTE from N4 => { break } } }
+        start_vote: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N4 => { break }
+            }
+        }
         wait_vote2: repeat {
             receive alts {
-                VOTE from N1 => {
-                    send VOTE to N1
-                    send VOTE to N2
-                    send VOTE to N4
-                    break
-                }
-                VOTE from N2 => {
-                    send VOTE to N1
-                    send VOTE to N2
-                    send VOTE to N4
-                    break
-                }
+                VOTE from N1 =>
+                VOTE from N2 =>
                 VOTE from N4 => {
                     send VOTE to N1
                     send VOTE to N2
@@ -245,21 +199,17 @@ actor N4 {
         send ECHO to N2
         send ECHO to N3
 
-        wait_echo1: repeat { receive alts { ECHO from N1 => { break } ECHO from N2 => { break } ECHO from N3 => { break } } }
+        wait_echo1: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 => { break }
+            }
+        }
         wait_echo2: repeat {
             receive alts {
-                ECHO from N1 => {
-                    send VOTE to N1
-                    send VOTE to N2
-                    send VOTE to N3
-                    break
-                }
-                ECHO from N2 => {
-                    send VOTE to N1
-                    send VOTE to N2
-                    send VOTE to N3
-                    break
-                }
+                ECHO from N1 =>
+                ECHO from N2 =>
                 ECHO from N3 => {
                     send VOTE to N1
                     send VOTE to N2
@@ -270,34 +220,30 @@ actor N4 {
         }
         after_vote: repeat {
             receive alts {
-                VOTE from N1 => { break }
-                VOTE from N2 => { break }
+                VOTE from N1 =>
+                VOTE from N2 =>
                 VOTE from N3 => { break }
             }
         }
         wait_deliver: repeat {
             receive alts {
-                VOTE from N1 => { break }
-                VOTE from N2 => { break }
+                VOTE from N1 =>
+                VOTE from N2 =>
                 VOTE from N3 => { break }
             }
         }
     } or {
-        start_vote: repeat { receive alts { VOTE from N1 => { break } VOTE from N2 => { break } VOTE from N3 => { break } } }
+        start_vote: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 => { break }
+            }
+        }
         wait_vote2: repeat {
             receive alts {
-                VOTE from N1 => {
-                    send VOTE to N1
-                    send VOTE to N2
-                    send VOTE to N3
-                    break
-                }
-                VOTE from N2 => {
-                    send VOTE to N1
-                    send VOTE to N2
-                    send VOTE to N3
-                    break
-                }
+                VOTE from N1 =>
+                VOTE from N2 =>
                 VOTE from N3 => {
                     send VOTE to N1
                     send VOTE to N2

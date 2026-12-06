@@ -2,12 +2,14 @@ package Unit
 
 import Grammar.{TVLLexer, TVLParser}
 import Translator.Frontend.{Mangling, MacroExpansion, FrontendException, FrontendPipeline, TVIRReader}
-import Translator.IR.{IRQueuePop, IRQueuePush}
+import Translator.IR.{IRBranch, IRQueuePop, IRQueuePush}
 import Translator.Target.PlusCal
 import org.antlr.v4.runtime.{CharStreams, CommonTokenStream}
+import org.antlr.v4.runtime.tree.{TerminalNode, Trees}
 import org.scalatest.funsuite.AnyFunSuite
 
 import java.nio.file.Files
+import scala.jdk.CollectionConverters.*
 
 class UnitMacroExpansionSpec extends AnyFunSuite {
   private def parse(source: String): (TVLParser.ProgramContext, CommonTokenStream) = {
@@ -142,6 +144,117 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
          |actor $r3 {}
          |actor $r4 {}
          |""".stripMargin)
+  }
+
+  test("grouped headers generate the same IR as explicit branches in ordinary and specialized actors") {
+    val grouped = """X from A => Y from A => { send Ack to A; break }
+                    |X from A => Z from A => { break }
+                    |Done from A => { skip }
+                    |otherwise => { skip }""".stripMargin
+    val explicit = """X from A => { send Ack to A; break } Y from A => { send Ack to A; break }
+                     |X from A => { break } Z from A => { break }
+                     |Done from A => { skip }
+                     |otherwise => { skip }""".stripMargin
+
+    for (actorDecl <- List("actor A", "actors [i in 1..1] R {} instance A of R[1]")) {
+      def source(branches: String) = s"module Group $actorDecl { repeat { receive alts { $branches } } }"
+      assert(compile(source(grouped)).ir == compile(source(explicit)).ir)
+    }
+  }
+
+  test("group labels use the source header number before the message and sender indices") {
+    val receiver = actor("R", 1)
+    val source =
+      """module Groups
+        |actors [i in 1..1] R {
+        |    receive alts {
+        |        Gone[j in 3..2] from R[i] =>
+        |        M[j in 4..5] from R[k in 1..1] =>
+        |        N[j in 4..4] from R[i] => { seen: send Ack[j] to R[i] }
+        |        S[h in 7..7] from R[i] => { solo: skip }
+        |    }
+        |}""".stripMargin
+    assertExpansion(source,
+      s"""module Groups
+         |actor $receiver {
+         |    receive alts {
+         |        ${msg("M", 4)} from $receiver => { ${label("seen", 2, 4, 1)}: send ${msg("Ack", 4)} to $receiver }
+         |        ${msg("M", 5)} from $receiver => { ${label("seen", 2, 5, 1)}: send ${msg("Ack", 5)} to $receiver }
+         |        ${msg("N", 4)} from $receiver => { ${label("seen", 3, 4)}: send ${msg("Ack", 4)} to $receiver }
+         |        ${msg("S", 7)} from $receiver => { ${label("solo", 7)}: skip }
+         |    }
+         |}""".stripMargin)
+  }
+
+  test("nested groups in a standalone actor preserve source lines and resolve LTL and CTL label references") {
+    val source =
+      """module Nested
+        |actor A {
+        |    wait: receive alts {
+        |        X from A =>
+        |        Y from A => {
+        |            receive alts {
+        |                P from A => Q from A => { seen: send Ack to A }
+        |            }
+        |        }
+        |    }
+        |}
+        |specs {
+        |    ltl First: "F A.seen[1][2]";
+        |    ctl Last: "E[A.wait U A.seen[2][1]]";
+        |}""".stripMargin
+    val (tree, tokens) = parse(source)
+    val expanded = MacroExpansion.expand(tree, tokens)
+    val fromTokens = Trees.findAllTokenNodes(expanded, TVLParser.FROM).asScala
+    assert(fromTokens.map(_.asInstanceOf[TerminalNode].getSymbol.getLine).toList == List(4, 7, 7, 5, 7, 7))
+    val result = compile(source)
+    val labels = result.labels("A")
+    val copies = for (outer <- 1 to 2; inner <- 1 to 2) yield labels(label("seen", outer, inner))
+    assert(copies.distinct.size == 4)
+    assert(copies.forall(pc => result.ir("A")(pc).asInstanceOf[IRQueuePush].lineNumber == 7))
+    assert(result.ir("A")(labels("wait")).isInstanceOf[IRBranch])
+    val formulas = result.userSpecs.map(s => s.name -> s.formula).toMap
+    assert(formulas("First") == s"F A.${label("seen", 1, 2)}")
+    assert(formulas("Last") == s"E[A.wait U A.${label("seen", 2, 1)}]")
+    val missing = intercept[FrontendException](compile(source.replace("F A.seen[1][2]", "F A.seen")))
+    assert(missing.getMessage.contains("A.seen requires indices"))
+  }
+
+  test("the shared body sees only the indices bound for its own header") {
+    val source = """module Bindings actors [i in 1..1] A {
+                   |    receive alts {
+                   |        X[j in 1..2] from A[i] =>
+                   |        Y[k in 3..4] from A[i] => { send Ack[j] to A[i] }
+                   |    }
+                   |}""".stripMargin
+    assert(compile(source.replace("send Ack[j] to A[i]", "skip")).ir.contains(actor("A", 1)))
+    val error = intercept[FrontendException](compile(source))
+    assert(error.getMessage.contains("unbound index 'j'"), error.getMessage)
+  }
+
+  test("a nested binder cannot shadow the binder of an empty sibling header") {
+    val source = """module Scopes actors [i in 1..1] A {
+                   |    receive alts {
+                   |        M[k in 1..1] from A[i] =>
+                   |        N[j in 2..1] from A[i] => {
+                   |            receive alts { T[j in 1..1] from A[i] => { skip } }
+                   |        }
+                   |    }
+                   |}""".stripMargin
+    val error = intercept[FrontendException](compile(source))
+    assert(error.getMessage.contains("index 'j' is already bound"), error.getMessage)
+  }
+
+  test("colliding indexed labels from separate groups report the ambiguous name and advise duplicating the branch") {
+    val source = """module Ambiguous actor A {
+                   |    receive alts {
+                   |        M from A => N from A => { seen: skip }
+                   |        P from A => Q from A => { seen: skip }
+                   |    }
+                   |}""".stripMargin
+    val message = intercept[FrontendException](compile(source)).getMessage
+    assert(message.contains("ambiguous label") && message.contains("A.seen[1]"), message)
+    assert(message.contains("please duplicate the branch"), message)
   }
 
   test("a ranged send labels its first send or shares the following instruction's labels when empty") {
@@ -384,6 +497,10 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
   }
 
   private val invalid = Seq(
+    "grouped receive headers without a body" -> "actor A { receive alts { M from A => N from A => } }",
+    "otherwise sharing a body with an ordinary header" -> "actor A { receive alts { M from A => otherwise => {} } }",
+    "a group whose ranges all disappear with only otherwise left" ->
+      "actors [i in 1..1] A { receive alts { M[j in 2..1] from A[i] => N from A[k in 1..0] => {} otherwise => {} } }",
     "last member exceeds its family" -> "actors [i in 1..2] A { send M to A[i+1] }",
     "cyclic family addressed from outside" -> "actors [i in 1..2 cyclic] A {} actor B { send M to A[0] }",
     "different cyclic family addressed from a family" ->

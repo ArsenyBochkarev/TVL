@@ -190,12 +190,13 @@ class ASTVisitor(val debug: Boolean = false) {
       val exitPc = nextId()
 
       val cases = rAlts.receive_case().asScala.map { c =>
-        val qName = getQueueName(actor, c.actor_name().getText)
+        val header = c.receive_header(0)
+        val qName = getQueueName(actor, header.actor_name().getText)
         val bodyStart = nextId()
         val bodyEnd = translateBlock(c.block(), actor, bodyStart)
         val jumpInstr = IRJump(bodyEnd, rAlts.getStart.getLine, scheduler, exitPc)
         actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(bodyEnd, jumpInstr)
-        val msgName = c.msg_name().getText
+        val msgName = header.msg_name().getText
         receiveMap.getOrElseUpdate(actor, mutable.Map.empty[String, Int]).update(msgName, bodyStart)
         QueueCondition(qName, msgName, bodyStart)
       }.toList

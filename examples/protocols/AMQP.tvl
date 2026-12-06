@@ -37,13 +37,13 @@ actor Gateway {
 	}
 	repeat {
 		receive alts {
-			Thanks from Client1 => { break }
+			Thanks from Client1 =>
 			Thanks from Client2 => { break }
 		}
 	}
 	repeat {
 		receive alts {
-			Thanks from Client1 => { break }
+			Thanks from Client1 =>
 			Thanks from Client2 => { break }
 		}
 	}

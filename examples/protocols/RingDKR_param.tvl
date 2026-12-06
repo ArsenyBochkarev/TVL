@@ -57,22 +57,28 @@ instance Max of R[4] {
         One[1] from R[3] => {
             send Two[1] to R[1]
             receive alts {
-                Two[1] from R[3] => { break } Two[2] from R[3] => { break }
-                Two[3] from R[3] => { break } Two[4] from R[3] => { break }
+                Two[1] from R[3] =>
+                Two[2] from R[3] =>
+                Two[3] from R[3] =>
+                Two[4] from R[3] => { break }
             }
         }
         One[2] from R[3] => {
             send Two[2] to R[1]
             receive alts {
-                Two[1] from R[3] => { break } Two[2] from R[3] => { break }
-                Two[3] from R[3] => { break } Two[4] from R[3] => { break }
+                Two[1] from R[3] =>
+                Two[2] from R[3] =>
+                Two[3] from R[3] =>
+                Two[4] from R[3] => { break }
             }
         }
         One[3] from R[3] => {
             send Two[3] to R[1]
             receive alts {
-                Two[1] from R[3] => { break } Two[2] from R[3] => { break }
-                Two[3] from R[3] => { break } Two[4] from R[3] => { break }
+                Two[1] from R[3] =>
+                Two[2] from R[3] =>
+                Two[3] from R[3] =>
+                Two[4] from R[3] => { break }
             }
         }
         One[4] from R[3] => { send Win[4] to R[1]; break }

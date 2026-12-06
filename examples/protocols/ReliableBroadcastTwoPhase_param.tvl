@@ -8,17 +8,13 @@ actors [i in 1..4] N {
 
         wait_echo1: repeat {
             receive alts {
-                ECHO from N[j in 1..i-1] => { break }
+                ECHO from N[j in 1..i-1] =>
                 ECHO from N[j in i+1..4] => { break }
             }
         }
         wait_echo2: repeat {
             receive alts {
-                ECHO from N[j in 1..i-1] => {
-                    send VOTE to N[1..i-1]
-                    send VOTE to N[i+1..4]
-                    break
-                }
+                ECHO from N[j in 1..i-1] =>
                 ECHO from N[j in i+1..4] => {
                     send VOTE to N[1..i-1]
                     send VOTE to N[i+1..4]
@@ -28,30 +24,26 @@ actors [i in 1..4] N {
         }
         after_vote: repeat {
             receive alts {
-                VOTE from N[j in 1..i-1] => { break }
+                VOTE from N[j in 1..i-1] =>
                 VOTE from N[j in i+1..4] => { break }
             }
         }
         wait_deliver: repeat {
             receive alts {
-                VOTE from N[j in 1..i-1] => { break }
+                VOTE from N[j in 1..i-1] =>
                 VOTE from N[j in i+1..4] => { break }
             }
         }
     } or {
         start_vote: repeat {
             receive alts {
-                VOTE from N[j in 1..i-1] => { break }
+                VOTE from N[j in 1..i-1] =>
                 VOTE from N[j in i+1..4] => { break }
             }
         }
         wait_vote2: repeat {
             receive alts {
-                VOTE from N[j in 1..i-1] => {
-                    send VOTE to N[1..i-1]
-                    send VOTE to N[i+1..4]
-                    break
-                }
+                VOTE from N[j in 1..i-1] =>
                 VOTE from N[j in i+1..4] => {
                     send VOTE to N[1..i-1]
                     send VOTE to N[i+1..4]
@@ -70,25 +62,15 @@ instance Sender of N[1] {
     choose {
         wait_echo1: repeat {
             receive alts {
-                ECHO from N[2] => { break }
-                ECHO from N[3] => { break }
+                ECHO from N[2] =>
+                ECHO from N[3] =>
                 ECHO from N[4] => { break }
             }
         }
         wait_echo3: repeat {
             receive alts {
-                ECHO from N[2] => {
-                    send VOTE to N[2]
-                    send VOTE to N[3]
-                    send VOTE to N[4]
-                    break
-                }
-                ECHO from N[3] => {
-                    send VOTE to N[2]
-                    send VOTE to N[3]
-                    send VOTE to N[4]
-                    break
-                }
+                ECHO from N[2] =>
+                ECHO from N[3] =>
                 ECHO from N[4] => {
                     send VOTE to N[2]
                     send VOTE to N[3]
@@ -100,39 +82,31 @@ instance Sender of N[1] {
         // Two more votes (one is the sender's own)
         after_vote: repeat {
             receive alts {
-                VOTE from N[2] => { break }
-                VOTE from N[3] => { break }
+                VOTE from N[2] =>
+                VOTE from N[3] =>
                 VOTE from N[4] => { break }
             }
         }
         wait_deliver: repeat {
             receive alts {
-                VOTE from N[2] => { break }
-                VOTE from N[3] => { break }
+                VOTE from N[2] =>
+                VOTE from N[3] =>
                 VOTE from N[4] => { break }
             }
         }
     } or {
         wait_vote1: repeat {
             receive alts {
-                VOTE from N[2] => { break }
-                VOTE from N[3] => { break }
+                VOTE from N[2] =>
+                VOTE from N[3] =>
                 VOTE from N[4] => { break }
             }
         }
         wait_vote2: repeat {
             receive alts {
                 // Two votes + sender vote (actor knows its vote) -> deliver
-                VOTE from N[2] => {
-                    send VOTE to N[2]
-                    send VOTE to N[3]
-                    send VOTE to N[4]
-                }
-                VOTE from N[3] => {
-                    send VOTE to N[2]
-                    send VOTE to N[3]
-                    send VOTE to N[4]
-                }
+                VOTE from N[2] =>
+                VOTE from N[3] =>
                 VOTE from N[4] => {
                     send VOTE to N[2]
                     send VOTE to N[3]
