@@ -12,13 +12,13 @@ actor A {
             receive TOK from C
             send TOK to Side[2]
             receive TOK from Side[2]
-            decide: skip
+            skip
         } or {
             send TOK to Side[2]
             receive TOK from Side[2]
             send TOK to C
             receive TOK from C
-            decide: skip
+            skip
         }
     } or {
         send TOK to C
@@ -28,13 +28,13 @@ actor A {
             receive TOK from Side[1]
             send TOK to Side[2]
             receive TOK from Side[2]
-            decide: skip
+            skip
         } or {
             send TOK to Side[2]
             receive TOK from Side[2]
             send TOK to Side[1]
             receive TOK from Side[1]
-            decide: skip
+            skip
         }
     } or {
         send TOK to Side[2]
@@ -44,7 +44,7 @@ actor A {
             receive TOK from Side[1]
             send TOK to C
             receive TOK from C
-            decide: skip
+            skip
         } or {
             send TOK to C
             receive TOK from C

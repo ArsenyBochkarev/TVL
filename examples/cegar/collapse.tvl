@@ -14,7 +14,7 @@ actor B {
             One2 from A => { g2: skip }
         }
         receive alts {
-            One1 from A => { done: skip }
+            One1 from A => { skip }
             One2 from A => { done: skip }
         }
     }

@@ -39,7 +39,7 @@ actor N2 {
         send ECHO to N4
 
         // Wait for 2 ECHO's from other nodes (its own already included)
-        wait_echos: repeat 2 {
+        repeat 2 {
             receive alts {
                 ECHO from N1 =>
                 ECHO from N3 =>
@@ -70,7 +70,7 @@ actor N3 {
         send ECHO to N2
         send ECHO to N4
 
-        wait_echos: repeat 2 {
+        repeat 2 {
             receive alts {
                 ECHO from N1 =>
                 ECHO from N2 =>
@@ -101,7 +101,7 @@ actor N4 {
         send ECHO to N2
         send ECHO to N3
 
-        wait_echos: repeat 2 {
+        repeat 2 {
             receive alts {
                 ECHO from N1 =>
                 ECHO from N2 =>

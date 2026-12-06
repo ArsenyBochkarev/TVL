@@ -63,7 +63,7 @@ For a detailed description of specifications see [specifications](../specificati
 
 ## Statements
 ### Labels
-Labels name positions in an actor's execution for use in verification properties. Each label refers to the next statement in the same block after expansion. If a standalone `actor` declares the same unindexed label more than once, references resolve to the last occurrence in source order. Indexed labels must be unique within an actor. Within a family member, including a specialization, each expanded label name must be unique. Different actors can reuse the same label name.
+Labels name positions in an actor's execution for use in verification properties. Each label refers to the next statement in the same block after expansion. Within each actor, every label name must be unique across all blocks and branches. The name includes any indices added during expansion, so `seen[1]` and `seen[2]` are distinct labels. Different actors, including different members of a family, can reuse the same label name.
 ```
 ready: start_label: send Msg to Receiver;
 ```

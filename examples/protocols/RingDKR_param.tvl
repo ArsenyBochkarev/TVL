@@ -36,8 +36,8 @@ actors [i in 1..4 cyclic] R {
         }
     }
 
-    // In the explicit model, repeated labels resolve to their last occurrences.
-    // Keep those same locations in this forwarding phase.
+    // As in the explicit model, me marks the forwarding of Win[i]
+    // and nme marks the break after forwarding Win[4]
     repeat {
         receive alts {
             One[j in 1..4] from R[i-1] => { send One[j] to R[i+1] }

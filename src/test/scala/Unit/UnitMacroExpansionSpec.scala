@@ -253,7 +253,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
                    |    }
                    |}""".stripMargin
     val message = intercept[FrontendException](compile(source)).getMessage
-    assert(message.contains("ambiguous label") && message.contains("A.seen[1]"), message)
+    assert(message.contains("ambiguous label A.seen[1]"), message)
     assert(message.contains("please duplicate the branch"), message)
   }
 
@@ -411,18 +411,38 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     })
   }
 
-  test("a repeated label in an ordinary actor resolves to its last statement") {
+  test("duplicate label declarations report their full name within the concrete actor") {
+    val cases = Seq(
+      "actor A { here: skip here: skip }" -> "A.here",
+      "actor A { here: here: skip }" -> "A.here",
+      "actor A { choose { here: skip } or { here: skip } }" -> "A.here",
+      "actors [i in 1..1] A { here: send M to A[2..1] here: skip }" -> "A[1].here",
+      "actors [i in 1..2] A {} instance H of A[2] { here: skip here: skip }" -> "A[2].here",
+      """actors [i in 1..2] A { receive alts {
+        |    T[j in 1..2] from A[i] => { seen: skip }
+        |    U[j in 2..3] from A[i] => { seen: skip }
+        |} }""".stripMargin -> "A[1].seen[2]"
+    )
+    cases.foreach { (declaration, qualifiedLabel) =>
+      withClue(declaration) {
+        val error = intercept[FrontendException](compile("module Labels " + declaration))
+        assert(error.getMessage.contains(s"ambiguous label $qualifiedLabel"), error.getMessage)
+      }
+    }
+  }
+
+  test("distinct label indices and different actors can reuse a label name") {
     val result = compile(
       """module Labels
-        |actor A {
-        |    here: send M to A
-        |    here: receive M from A
+        |actor B { here: skip }
+        |actors [i in 1..2] A {
+        |    here: receive alts { M[j in 1..2] from B => { here: skip } }
         |}
-        |specs { ltl P: "F A.here"; }
         |""".stripMargin)
-    val location = result.labels("A")("here")
-    assert(result.ir("A")(location).isInstanceOf[IRQueuePop])
-    assert(result.userSpecs.exists(s => s.name == "P" && s.formula == "F A.here"))
+    assert(result.labels("B").keySet == Set("here"))
+    for (i <- 1 to 2) {
+      assert(result.labels(actor("A", i)).keySet == Set("here", label("here", 1), label("here", 2)))
+    }
   }
 
   test("index error identifies the concrete actor and the invalid address") {
@@ -522,14 +542,6 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     "a trailing label followed by a statement in a sibling branch" -> "actor A { choose { done: } or { skip } }",
     "a final labeled send whose range is empty only in the second family member" ->
       "actors [i in 1..2] A { done: send M to A[i..1] }",
-    "duplicate label on an empty range send" -> "actors [i in 1..1] A { here: send M to A[2..1] here: skip }",
-    "duplicate label in specialization" ->
-      "actors [i in 1..2] A {} instance H of A[1] { here: skip here: skip }",
-    "two ranged branches produce the same label" ->
-      """actors [i in 1..2] A { receive alts {
-        |    T[j in 1..2] from A[i] => { seen: skip }
-        |    U[j in 2..3] from A[i] => { seen: skip }
-        |} }""".stripMargin,
     "all ordinary alternatives disappear" ->
       "actors [i in 1..1] A { receive alts { T[j in 2..1] from A[1] => {} otherwise => {} } }",
     "empty receive" -> "actor A { receive alts {} }",

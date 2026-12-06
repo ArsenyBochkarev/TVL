@@ -61,8 +61,7 @@ object MacroExpansion {
 
   private case class Family(name: String, binder: String, bounds: Bounds, cyclic: Boolean)
   private case class Scope(actor: String = "", family: Option[Family] = None,
-                           bindings: Map[String, BigInt] = Map.empty, copies: List[BigInt] = Nil,
-                           allowRepeatedLabels: Boolean = false)
+                           bindings: Map[String, BigInt] = Map.empty, copies: List[BigInt] = Nil)
   private case class Binding(name: String, bounds: Bounds)
 
   private class Expansion(tree: ProgramContext, tokens: CommonTokenStream) {
@@ -126,7 +125,7 @@ object MacroExpansion {
       declarations.filter(_.INSTANCE() == null).foreach { d =>
         val name = d.actor_name().name().getText
         families.get(name) match
-          case None => emitActor(d, Scope(actor = Mangling.literal(name), allowRepeatedLabels = true), d)
+          case None => emitActor(d, Scope(actor = Mangling.literal(name)), d)
           case Some(f) =>
             f.bounds.values.foreach { i =>
               val scope = Scope(Mangling.actor(name, i), Some(f), Map(f.binder -> i))
@@ -246,11 +245,10 @@ object MacroExpansion {
     private def emitLabel(label: Label_defContext, scope: Scope): Unit = {
       val base = label.getStart.getText
       val name = Mangling.label(base, scope.copies)
-      val fresh = labels(scope.actor).add(base -> scope.copies)
-      if !fresh then
+      if !labels(scope.actor).add(base -> scope.copies) then
         val qualified = s"${Mangling.display(scope.actor)}.${Mangling.display(name)}"
-        if scope.copies.nonEmpty then fail(label.getStart, s"ambiguous label $qualified, please duplicate the branch")
-        if !scope.allowRepeatedLabels then fail(label.getStart, s"duplicate label $qualified")
+        val hint = if scope.copies.nonEmpty then ", please duplicate the branch" else ""
+        fail(label.getStart, s"ambiguous label $qualified$hint")
       emitName(label.getStart, name)
       emit(label.getStop)
     }

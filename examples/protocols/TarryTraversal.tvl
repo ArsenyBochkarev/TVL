@@ -26,7 +26,7 @@ actor A {
             // Last one is D
             send TOK to D
             receive TOK from D
-            decide: skip
+            skip
         } or {
             // Next is D
             send TOK to D
@@ -34,7 +34,7 @@ actor A {
             // Last one is C
             send TOK to C
             receive TOK from C
-            decide: skip
+            skip
         }
     } or {
         // First is C
@@ -47,7 +47,7 @@ actor A {
             // Last one is D
             send TOK to D
             receive TOK from D
-            decide: skip
+            skip
         } or {
             // Next is D
             send TOK to D
@@ -55,7 +55,7 @@ actor A {
             // Last one is B
             send TOK to B
             receive TOK from B
-            decide: skip
+            skip
         }
     } or {
         // First is D
@@ -68,7 +68,7 @@ actor A {
             // Last one is C
             send TOK to C
             receive TOK from C
-            decide: skip
+            skip
         } or {
             // Next is C
             send TOK to C
