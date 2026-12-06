@@ -1,0 +1,43 @@
+module DBus_USB_Notification
+
+// Index i identifies one notification pipeline. The original has one pipeline.
+actors [i in 1..1] UDev {
+    repeat {
+        choose {
+            detected: send DeviceAdded to Automount[i]
+        } or {
+            skip
+        }
+    }
+}
+
+actors [i in 1..1] Automount {
+    repeat {
+        receive alts {
+            DeviceAdded from UDev[i] => {
+                choose {
+                    mount_ok: skip
+                    send DeviceMounted to FileManager[i]
+                } or {
+                    ignore: skip
+                }
+            }
+        }
+    }
+}
+
+actors [i in 1..1] FileManager {
+    repeat {
+        receive alts {
+            DeviceMounted from Automount[i] => {
+                gui_notify: skip
+            }
+        }
+    }
+}
+
+specs {
+    ltl NotifyAfterMount: "[] (Automount[1].mount_ok -> <> FileManager[1].gui_notify)";
+    // For SPIN it is also possible to check the following property:
+    // ltl NoPhantomNotifications: "!FileManager[1].gui_notify W UDev[1].detected";
+}

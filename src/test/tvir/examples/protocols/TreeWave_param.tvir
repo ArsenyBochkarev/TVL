@@ -1,0 +1,24 @@
+Actor: B
+  7: IRBranch(7,10,(-1,-1),List(QueueCondition(Q[B][TVLxa4c6561665b315dz],TOK,10), QueueCondition(Q[B][TVLxa4c6561665b325dz],TOK,14)),None)
+  9: IREnd(9,22,(-1,-1))
+  10: IRQueuePop(10,12,(-1,-1),11,Q[B][TVLxa4c6561665b325dz],TOK)
+  11: IRQueuePush(11,13,(-1,-1),12,Q[TVLxa4c6561665b315dz][B],TOK)
+  12: IRQueuePush(12,14,(-1,-1),13,Q[TVLxa4c6561665b325dz][B],TOK)
+  13: IRJump(13,10,(-1,-1),9)
+  14: IRQueuePop(14,17,(-1,-1),15,Q[B][TVLxa4c6561665b315dz],TOK)
+  15: IRQueuePush(15,18,(-1,-1),16,Q[TVLxa4c6561665b325dz][B],TOK)
+  16: IRQueuePush(16,19,(-1,-1),17,Q[TVLxa4c6561665b315dz][B],TOK)
+  17: IRJump(17,10,(-1,-1),9)
+
+Actor: TVLxa4c6561665b315dz
+  1: IRQueuePush(1,5,(-1,-1),2,Q[B][TVLxa4c6561665b315dz],TOK)
+  2: IRQueuePop(2,6,(-1,-1),3,Q[TVLxa4c6561665b315dz][B],TOK)
+  3: IREnd(3,7,(-1,-1))
+
+Actor: TVLxa4c6561665b325dz
+  4: IRQueuePush(4,5,(-1,-1),5,Q[B][TVLxa4c6561665b325dz],TOK)
+  5: IRQueuePop(5,6,(-1,-1),6,Q[TVLxa4c6561665b325dz][B],TOK)
+  6: IREnd(6,7,(-1,-1))
+
+Template specs:
+  AllTemplateProperties

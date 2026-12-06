@@ -1,0 +1,129 @@
+module TarryTraversal
+
+// Side[1] (B) and Side[2] (D) each connect to both A and C.
+// A and C also have a direct edge.
+
+actor A {
+    choose {
+        send TOK to Side[1]
+        receive TOK from Side[1]
+        choose {
+            send TOK to C
+            receive TOK from C
+            send TOK to Side[2]
+            receive TOK from Side[2]
+            decide: skip
+        } or {
+            send TOK to Side[2]
+            receive TOK from Side[2]
+            send TOK to C
+            receive TOK from C
+            decide: skip
+        }
+    } or {
+        send TOK to C
+        receive TOK from C
+        choose {
+            send TOK to Side[1]
+            receive TOK from Side[1]
+            send TOK to Side[2]
+            receive TOK from Side[2]
+            decide: skip
+        } or {
+            send TOK to Side[2]
+            receive TOK from Side[2]
+            send TOK to Side[1]
+            receive TOK from Side[1]
+            decide: skip
+        }
+    } or {
+        send TOK to Side[2]
+        receive TOK from Side[2]
+        choose {
+            send TOK to Side[1]
+            receive TOK from Side[1]
+            send TOK to C
+            receive TOK from C
+            decide: skip
+        } or {
+            send TOK to C
+            receive TOK from C
+            send TOK to Side[1]
+            receive TOK from Side[1]
+            decide: skip
+        }
+    }
+}
+
+actors [i in 1..2] Side {
+    receive alts {
+        TOK from A => {
+            send TOK to C
+            receive TOK from C
+            send TOK to A
+        }
+        TOK from C => {
+            send TOK to A
+            receive TOK from A
+            send TOK to C
+        }
+    }
+}
+
+actor C {
+    receive alts {
+        TOK from A => {
+            choose {
+                send TOK to Side[1]
+                receive TOK from Side[1]
+                send TOK to Side[2]
+                receive TOK from Side[2]
+                send TOK to A
+            } or {
+                send TOK to Side[2]
+                receive TOK from Side[2]
+                send TOK to Side[1]
+                receive TOK from Side[1]
+                send TOK to A
+            }
+        }
+        TOK from Side[1] => {
+            choose {
+                send TOK to A
+                receive TOK from A
+                send TOK to Side[2]
+                receive TOK from Side[2]
+                send TOK to Side[1]
+            } or {
+                send TOK to Side[2]
+                receive TOK from Side[2]
+                send TOK to A
+                receive TOK from A
+                send TOK to Side[1]
+            }
+        }
+        TOK from Side[2] => {
+            choose {
+                send TOK to A
+                receive TOK from A
+                send TOK to Side[1]
+                receive TOK from Side[1]
+                send TOK to Side[2]
+                done: skip
+            } or {
+                send TOK to Side[1]
+                receive TOK from Side[1]
+                send TOK to A
+                receive TOK from A
+                send TOK to Side[2]
+            }
+        }
+    }
+}
+
+specs {
+    MsgDeliveredProperty;
+    ValidityProperty;
+    // Initiator ends only after all other actors ended
+    ltl Correctness: "A.ACTOR_END -> (Side[1].ACTOR_END && C.ACTOR_END && Side[2].ACTOR_END)";
+}

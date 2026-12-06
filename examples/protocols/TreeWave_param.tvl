@@ -1,0 +1,26 @@
+module TreeWave
+
+// The leaves of B are Leaf[1] (A) and Leaf[2] (C).
+actors [i in 1..2] Leaf {
+    send TOK to B
+    receive TOK from B
+}
+
+actor B {
+    receive alts {
+        TOK from Leaf[1] => {
+            receive TOK from Leaf[2]
+            send TOK to Leaf[1]
+            send TOK to Leaf[2]
+        }
+        TOK from Leaf[2] => {
+            receive TOK from Leaf[1]
+            send TOK to Leaf[2]
+            send TOK to Leaf[1]
+        }
+    }
+}
+
+specs {
+    AllTemplateProperties;
+}

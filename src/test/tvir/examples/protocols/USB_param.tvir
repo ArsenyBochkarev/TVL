@@ -1,0 +1,36 @@
+Actor: TVLxa4175746f6d6f756e745b315dz
+  10: IRBranch(10,16,(-1,-1),List(QueueCondition(Q[TVLxa4175746f6d6f756e745b315dz][TVLxa554465765b315dz],DeviceAdded,15)),None)
+  12: IREnd(12,27,(-1,-1))
+  14: IRJump(14,15,(-1,-1),10)
+  15: IRChoice(15,18,(-1,-1),List(17, 18))
+  17: IRSkip(17,19,(-1,-1),20)
+  18: IRSkip(18,22,(-1,-1),22)
+  19: IRJump(19,16,(-1,-1),14)
+  20: IRQueuePush(20,20,(-1,-1),21,Q[TVLxa46696c654d616e616765725b315dz][TVLxa4175746f6d6f756e745b315dz],DeviceMounted)
+  21: IRJump(21,18,(-1,-1),19)
+  22: IRJump(22,18,(-1,-1),19)
+
+Actor: TVLxa46696c654d616e616765725b315dz
+  23: IRBranch(23,31,(-1,-1),List(QueueCondition(Q[TVLxa46696c654d616e616765725b315dz][TVLxa4175746f6d6f756e745b315dz],DeviceMounted,28)),None)
+  25: IREnd(25,37,(-1,-1))
+  27: IRJump(27,30,(-1,-1),23)
+  28: IRSkip(28,33,(-1,-1),29)
+  29: IRJump(29,31,(-1,-1),27)
+
+Actor: TVLxa554465765b315dz
+  1: IRChoice(1,6,(-1,-1),List(5, 6))
+  3: IREnd(3,12,(-1,-1))
+  5: IRQueuePush(5,7,(-1,-1),8,Q[TVLxa4175746f6d6f756e745b315dz][TVLxa554465765b315dz],DeviceAdded)
+  6: IRSkip(6,9,(-1,-1),9)
+  7: IRJump(7,5,(-1,-1),1)
+  8: IRJump(8,6,(-1,-1),7)
+  9: IRJump(9,6,(-1,-1),7)
+
+User specs:
+  ltl NotifyAfterMount: [] (TVLxa4175746f6d6f756e745b315dz.mount_ok -> <> TVLxa46696c654d616e616765725b315dz.gui_notify)
+
+Labels:
+  TVLxa4175746f6d6f756e745b315dz.ignore: 18
+  TVLxa4175746f6d6f756e745b315dz.mount_ok: 17
+  TVLxa46696c654d616e616765725b315dz.gui_notify: 28
+  TVLxa554465765b315dz.detected: 5

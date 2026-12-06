@@ -1,0 +1,107 @@
+module Ring
+
+// R[1] through R[3] may adopt a larger ID. R[4] has the maximum ID.
+actors [i in 1..4 cyclic] R {
+    snt: send One[i] to R[i+1]
+
+    repeat {
+        receive alts {
+            One[j in 1..i-1] from R[i-1] => {
+                send Two[j] to R[i+1]
+                receive alts {
+                    Two[k in 1..4] from R[i-1] => { break }
+                }
+            }
+            One[i] from R[i-1] => { send Win[i] to R[i+1]; break }
+            One[j in i+1..3] from R[i-1] => {
+                send Two[j] to R[i+1]
+                receive alts {
+                    Two[k in 1..j-1] from R[i-1] => { send One[j] to R[i+1] }
+                    Two[k in j..4] from R[i-1] => { break }
+                }
+            }
+            One[4] from R[i-1] => {
+                send Two[4] to R[i+1]
+                receive alts {
+                    Two[k in 1..3] from R[i-1] => {
+                        send One[4] to R[i+1]
+                        receive alts {
+                            One[4] from R[i-1] => { send Win[4] to R[i+1]; break }
+                        }
+                    }
+                    Two[4] from R[i-1] => { break }
+                }
+            }
+            Win[j in 1..4] from R[i-1] => { send Win[j] to R[i+1]; break }
+        }
+    }
+
+    // In the explicit model, repeated labels resolve to their last occurrences.
+    // Keep those same locations in this forwarding phase.
+    repeat {
+        receive alts {
+            One[j in 1..4] from R[i-1] => { send One[j] to R[i+1] }
+            Two[j in 1..4] from R[i-1] => { send Two[j] to R[i+1] }
+            Win[j in 1..i-1] from R[i-1] => { send Win[j] to R[i+1]; break }
+            Win[i] from R[i-1] => { me: send Win[i] to R[i+1]; break }
+            Win[j in i+1..3] from R[i-1] => { send Win[j] to R[i+1]; break }
+            Win[4] from R[i-1] => { send Win[4] to R[i+1]; nme: break }
+        }
+    }
+}
+
+instance Max of R[4] {
+    snt: send One[4] to R[1]
+
+    repeat { receive alts {
+        One[1] from R[3] => {
+            send Two[1] to R[1]
+            receive alts {
+                Two[1] from R[3] => { break } Two[2] from R[3] => { break }
+                Two[3] from R[3] => { break } Two[4] from R[3] => { break }
+            }
+        }
+        One[2] from R[3] => {
+            send Two[2] to R[1]
+            receive alts {
+                Two[1] from R[3] => { break } Two[2] from R[3] => { break }
+                Two[3] from R[3] => { break } Two[4] from R[3] => { break }
+            }
+        }
+        One[3] from R[3] => {
+            send Two[3] to R[1]
+            receive alts {
+                Two[1] from R[3] => { break } Two[2] from R[3] => { break }
+                Two[3] from R[3] => { break } Two[4] from R[3] => { break }
+            }
+        }
+        One[4] from R[3] => { send Win[4] to R[1]; break }
+
+        Win[1] from R[3] => { send Win[1] to R[1]; break }
+        Win[2] from R[3] => { send Win[2] to R[1]; break }
+        Win[3] from R[3] => { send Win[3] to R[1]; break }
+        Win[4] from R[3] => { send Win[4] to R[1]; break }
+    }}
+
+    repeat { receive alts {
+        One[1] from R[3] => { send One[1] to R[1] }
+        One[2] from R[3] => { send One[2] to R[1] }
+        One[3] from R[3] => { send One[3] to R[1] }
+        One[4] from R[3] => { send One[4] to R[1] }
+        Two[1] from R[3] => { send Two[1] to R[1] }
+        Two[2] from R[3] => { send Two[2] to R[1] }
+        Two[3] from R[3] => { send Two[3] to R[1] }
+        Two[4] from R[3] => { send Two[4] to R[1] }
+        Win[1] from R[3] => { send Win[1] to R[1]; break }
+        Win[2] from R[3] => { send Win[2] to R[1]; break }
+        Win[3] from R[3] => { send Win[3] to R[1]; nme: break }
+        Win[4] from R[3] => { me: send Win[4] to R[1]; break }
+    }}
+}
+
+specs {
+    ltl SingleLeader: "G ((R[1].me -> (!R[2].me && !R[3].me && !R[4].me)) && (R[2].me -> (!R[1].me && !R[3].me && !R[4].me)) && (R[3].me -> (!R[1].me && !R[2].me && !R[4].me)) && (R[4].me -> (!R[1].me && !R[2].me && !R[3].me)))";
+    ltl LeaderElected: "F (R[1].me || R[2].me || R[3].me || R[4].me)";
+    ltl MaxIdIsLeader: "F R[4].me";
+    ltl ProtocolFinishes: "F (R[1].ACTOR_END && R[2].ACTOR_END && R[3].ACTOR_END && R[4].ACTOR_END)";
+}

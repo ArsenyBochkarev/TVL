@@ -1,0 +1,63 @@
+module ReliableBroadcast
+
+actors [i in 1..4] N {
+    choose {
+        start_echo: receive INIT from Sender
+        send ECHO to N[1..i-1]
+        send ECHO to N[i+1..4]
+
+        // The node counts its own ECHO and waits for two more
+        repeat 2 {
+            receive alts {
+                ECHO from N[j in 1..i-1] => { skip }
+                ECHO from N[j in i+1..4] => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from Sender => { skip }
+                ECHO from N[j in 1..i-1] => { skip }
+                ECHO from N[j in i+1..4] => { skip }
+            }
+        }
+
+        send ECHO to N[1..i-1]
+        send ECHO to N[i+1..4]
+    }
+}
+
+instance Sender of N[1] {
+    choose {
+        snt: send INIT to N[2]
+        send INIT to N[3]
+        send INIT to N[4]
+
+        send ECHO to N[2]
+        send ECHO to N[3]
+        send ECHO to N[4]
+
+        // Injected fault from the explicit model: only three peers can send ECHO.
+        wait_echos: repeat 4 {
+            receive alts {
+                ECHO from N[2] => { skip }
+                ECHO from N[3] => { skip }
+                ECHO from N[4] => { skip }
+            }
+        }
+    } or {
+        n_init: repeat 2 {
+            receive alts {
+                ECHO from N[2] => { skip }
+                ECHO from N[3] => { skip }
+                ECHO from N[4] => { skip }
+            }
+        }
+    }
+}
+
+specs {
+    ltl Relay: "G ((Sender.ACTOR_END || N[2].ACTOR_END || N[3].ACTOR_END || N[4].ACTOR_END) -> F (Sender.ACTOR_END && N[2].ACTOR_END && N[3].ACTOR_END && N[4].ACTOR_END))";
+    ltl Correctness: "G (Sender.snt -> F (Sender.ACTOR_END && N[2].ACTOR_END && N[3].ACTOR_END && N[4].ACTOR_END))";
+    ltl Unforgeability: "G (Sender.n_init -> G !(Sender.ACTOR_END || N[2].ACTOR_END || N[3].ACTOR_END || N[4].ACTOR_END))";
+}

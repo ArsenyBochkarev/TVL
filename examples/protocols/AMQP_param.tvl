@@ -1,0 +1,105 @@
+module AMQP
+
+actors [i in 1..2] Client {
+    send PayReq to Gateway[1]
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway[1]
+                break
+            }
+            Lost from Broker => { send PayReq to Gateway[1] }
+            Ack from Broker => { skip }
+        }
+    }
+}
+
+// Only the first client's retry participates in the loss-detection property.
+instance MonitoredClient of Client[1] {
+    send PayReq to Gateway[1]
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway[1]
+                break
+            }
+            Lost from Broker => { recovery_loss_detected: send PayReq to Gateway[1] }
+            Ack from Broker => { skip }
+        }
+    }
+}
+
+// A single gateway handles both clients. Each receive consumes one message.
+actors [g in 1..1] Gateway {
+    receive alts {
+        PayReq from Client[j in 1..2] => { send PayReq[j] to Broker }
+    }
+    repeat {
+        receive alts {
+            Thanks from Client[j in 1..2] => { break }
+        }
+    }
+    repeat {
+        receive alts {
+            Thanks from Client[j in 1..2] => { break }
+        }
+    }
+    send Thanks to Broker
+}
+
+actor Broker {
+    receive alts {
+        PayReq[1] from Gateway[1] => {
+            send PayReq[1] to PayProcessor
+            send Ack to Client[1]
+        }
+        PayReq[2] from Gateway[1] => {
+            send PayReq[2] to PayProcessor
+            send Ack to Client[2]
+        }
+    }
+    repeat {
+        receive alts {
+            Lost[1] from PayProcessor => { send Lost to Client[1] }
+            Processed[1] from PayProcessor => { send Processed to Client[1] }
+            TryAgain[1] from PayProcessor => { send PayReq[1] to PayProcessor }
+            Lost[2] from PayProcessor => { send Lost to Client[2] }
+            Processed[2] from PayProcessor => { send Processed to Client[2] }
+            TryAgain[2] from PayProcessor => { send PayReq[2] to PayProcessor }
+            Thanks from Gateway[1] => { send Thanks to PayProcessor }
+        }
+    }
+}
+
+actor PayProcessor {
+    repeat {
+        receive alts {
+            PayReq[1] from Broker => {
+                choose {
+                    expired_msg_recovery: send Lost[1] to Broker
+                } or {
+                    send TryAgain[1] to Broker
+                } or {
+                    send Processed[1] to Broker
+                }
+            }
+            PayReq[2] from Broker => {
+                choose {
+                    send Lost[2] to Broker
+                } or {
+                    send TryAgain[2] to Broker
+                } or {
+                    send Processed[2] to Broker
+                }
+            }
+            Thanks from Broker => { break }
+        }
+    }
+}
+
+specs {
+    MsgDeliveredProperty;
+    LossDetectionProperty;
+}
