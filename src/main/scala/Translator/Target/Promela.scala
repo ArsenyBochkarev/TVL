@@ -15,10 +15,15 @@ class Promela extends TargetTranslator {
   override def getFinishingProperty: String =
     if (!isPropEnabled("FinishingProperty") || finishedProperties.isEmpty) ""
     else "ltl FinishingProperty { <>(" + finishedProperties.mkString(s" && ") + ") }"
-  private var msgDeliveredProperties: List[String] = List.empty[String]
+  private var channelMessages: List[(String, String)] = Nil
   override def getMsgDeliveredProperty: String =
-    if (!isPropEnabled("MsgDeliveredProperty") || msgDeliveredProperties.isEmpty) ""
-    else "ltl MsgDeliveredProperty { " + msgDeliveredProperties.mkString(s" && ") + " }"
+    if !isPropEnabled("MsgDeliveredProperty") then ""
+    else if channelMessages.isEmpty then "ltl MsgDeliveredProperty { true }"
+    else
+      val clauses = channelMessages.map { (channel, message) =>
+        s"[] (send_${channel}_${message} -> <> recv_${channel}_${message})"
+      }
+      "ltl MsgDeliveredProperty { " + clauses.mkString(" && ") + " }"
   private var channels: List[String] = List.empty[String]
   override def getValidityProperty: String =
     if (!isPropEnabled("ValidityProperty") || finishedProperties.isEmpty || channels.isEmpty) ""
@@ -36,25 +41,26 @@ class Promela extends TargetTranslator {
     val sb = new StringBuilder()
     sb.append("/* Automatically generated file, do not edit! */\n\n")
 
-    val (messages, queues) = collectGlobalInfo(actors)
+    channelMessages = collectChannelMessages(actors.values.flatMap(_.values)).map { (queue, message) =>
+      (getChannelName(queue), getMsgName(message))
+    }
     // Define all messages
+    val messages = channelMessages.map(_._2).distinct
     sb.append("/* Message Types */\n")
     if (messages.nonEmpty)
-      sb.append("mtype = { " + messages.map(getMsgName).mkString(", ") + " };\n\n")
+      sb.append("mtype = { " + messages.mkString(", ") + " };\n\n")
 
     // Create all required channels
     sb.append("/* Channels */\n")
-    queues.foreach { qName =>
-      channels = channels :+ getChannelName(qName)
-      sb.append(s"chan ${getChannelName(qName)} = [$channelSizeLimit] of { mtype };\n")
+    channels = channelMessages.map(_._1).distinct
+    channels.foreach { channel =>
+      sb.append(s"chan $channel = [$channelSizeLimit] of { mtype };\n")
     }
     sb.append("\n")
 
     // Declare global variables for 'message delivered' property
-    queues.foreach { qName =>
-      messages.foreach { msg =>
-        sb.append(s"bool send_${getChannelName(qName)}_${getMsgName(msg)} = false; bool recv_${getChannelName(qName)}_${getMsgName(msg)} = false;\n")
-      }
+    channelMessages.foreach { (channel, message) =>
+      sb.append(s"bool send_${channel}_${message} = false; bool recv_${channel}_${message} = false;\n")
     }
     sb.append("\n")
 
@@ -130,7 +136,6 @@ class Promela extends TargetTranslator {
             sb.append(s"${getChannelName(q)} ? ${getMsgName(msg)};\n")
             sb.append(s"atomic { recv_${getChannelName(q)}_${getMsgName(msg)} = true; }; \n")
             sb.append(s"goto L_$next;\n")
-          msgDeliveredProperties = msgDeliveredProperties :+ s"[] (send_${getChannelName(q)}_${getMsgName(msg)} == true -> <> (recv_${getChannelName(q)}_${getMsgName(msg)} == true))"
 
         case IRJump(_, _, _, target) =>
           sb.append(s"goto L_$target;\n")
@@ -170,7 +175,6 @@ class Promela extends TargetTranslator {
               }
               sb.append(indent * 3 + s"${getSchedVarName(s._1, s._2)} = ${c.bodyStart};\n")
               sb.append(indent * 3 + s"atomic { recv_${getChannelName(c.queueName)}_${getMsgName(c.msg)} = true; }; \n")
-              msgDeliveredProperties = msgDeliveredProperties :+ s"[] (send_${getChannelName(c.queueName)}_${getMsgName(c.msg)} -> <> (recv_${getChannelName(c.queueName)}_${getMsgName(c.msg)} == true))"
               sb.append(indent * 3 + s"goto L_${s._1};\n")
             }
             sb.append(indent + "fi;\n")
@@ -185,7 +189,6 @@ class Promela extends TargetTranslator {
                   sb.append(indent * 2 + s":: ${getChannelName(c.queueName)} ? ${getMsgName(c.msg)} ->\n")
               }
               sb.append(indent * 3 + s"atomic { recv_${getChannelName(c.queueName)}_${getMsgName(c.msg)} = true; }; \n")
-              msgDeliveredProperties = msgDeliveredProperties :+ s"[] (send_${getChannelName(c.queueName)}_${getMsgName(c.msg)} -> <> (recv_${getChannelName(c.queueName)}_${getMsgName(c.msg)} == true))"
               sb.append(indent * 3 + s"goto L_${c.bodyStart};\n")
             }
             otherwise match {
@@ -249,28 +252,6 @@ class Promela extends TargetTranslator {
     finishedProperties = finishedProperties :+ s"(${name}_finished == true)"
     sb.append("}\n")
     sb.toString()
-  }
-
-  // mtype and chan
-  private def collectGlobalInfo(actors: mutable.Map[String, mutable.Map[Int, IRInstruction]]): (Set[String], Set[String]) = {
-    val messages = mutable.Set[String]()
-    val queues = mutable.Set[String]()
-
-    actors.values.foreach(_.values.foreach {
-      case IRQueuePush(_, _, _, _, q, m) =>
-        queues.add(q)
-        messages.add(m)
-      case IRQueuePop(_, _, _, _, q, m) =>
-        queues.add(q)
-        messages.add(m)
-      case IRBranch(_, _, _, cases, _) =>
-        cases.foreach { c =>
-          queues.add(c.queueName)
-          messages.add(c.msg)
-        }
-      case _ =>
-    })
-    (messages.toSet, queues.toSet)
   }
 
   override def logicIsSupported(logic: String): Boolean =

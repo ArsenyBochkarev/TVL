@@ -15,10 +15,19 @@ class PlusCal extends TargetTranslator {
   override def getFinishingProperty: String =
     if (!isPropEnabled("FinishingProperty") || finishedProperties.isEmpty) ""
     else s"FinishingProperty == <>(${finishedProperties.mkString(s"\n$and ")})"
-  private var msgDeliveredProperties: List[String] = List.empty[String]
+  private var deliveryObservers: List[String] = Nil
+  private def observerKey(queue: String, msg: String): String =
+    s"${getChannelName(queue)}_${getMsgName(msg)}"
+
   override def getMsgDeliveredProperty: String =
-    if (!isPropEnabled("MsgDeliveredProperty") || msgDeliveredProperties.isEmpty) ""
-    else "MsgDeliveredProperty == " + msgDeliveredProperties.mkString(s"\n$and ")
+    if !isPropEnabled("MsgDeliveredProperty") then ""
+    else
+      val clauses = deliveryObservers.map(key => s"(send_$key ~> recv_$key)")
+      "MsgDeliveredProperty == " + (if clauses.isEmpty then "TRUE" else clauses.mkString(s"\n$and "))
+
+  private def recordDelivery(direction: String, queue: String, msg: String): String =
+    if deliveryObservers.isEmpty then "" else s"${direction}_${observerKey(queue, msg)} := TRUE; "
+
   override def getValidityProperty: String =
     if (!isPropEnabled("ValidityProperty") || finishedProperties.isEmpty) ""
     else
@@ -49,13 +58,8 @@ class PlusCal extends TargetTranslator {
     val fileName = fileWithoutExt + ".cfg"
     val writer = new BufferedWriter(new FileWriter(fileName, true))
     try {
-      userSpecs.foreach { spec => writer.write(indent + s"$spec\n") }
-      if isPropEnabled("MsgDeliveredProperty") then
-        writer.write(indent + "MsgDeliveredProperty\n")
-      if isPropEnabled("ValidityProperty") then
-        writer.write(indent + "ValidityProperty\n")
-      if isPropEnabled("FinishingProperty") then
-        writer.write(indent + "FinishingProperty\n")
+      val templates = List("MsgDeliveredProperty", "ValidityProperty", "FinishingProperty").filter(isPropEnabled)
+      (userSpecs ++ templates).foreach { name => writer.write(s"$indent$name\n") }
     } finally {
       writer.close()
     }
@@ -75,15 +79,17 @@ class PlusCal extends TargetTranslator {
     sb.append("(* --algorithm test\n")
 
     sb.append("variables\n")
-    val queues = collectGlobalInfo(actors)
-    if (queues.nonEmpty) {
-      val qInit = queues.map(q => s"${getChannelName(q)} |-> <<>>").mkString(", ")
-      queues.foreach { q => channels = channels :+ getChannelName(q) }
-      sb.append(s"${indent}channels = [ $qInit ];\n")
-    } else {
-      sb.append(s"${indent}channels = <<>>;\n")
+    val channelMessages = collectChannelMessages(actors.values.flatMap(_.values))
+    channels = channelMessages.map((q, _) => getChannelName(q)).distinct
+    deliveryObservers =
+      if isPropEnabled("MsgDeliveredProperty") then channelMessages.map(observerKey)
+      else Nil
+    val qInit = if channels.isEmpty then "<<>>" else channels.map(q => s"$q |-> <<>>").mkString("[ ", ", ", " ]")
+    sb.append(s"${indent}channels = $qInit")
+    deliveryObservers.foreach { key =>
+      sb.append(s",\n${indent}send_$key = FALSE, recv_$key = FALSE")
     }
-    sb.append("\n")
+    sb.append(";\n\n")
 
     actors.keys.toSeq.sorted.foreach { actorName =>
       sb.append(translateActor(actorName, actors(actorName)))
@@ -112,17 +118,9 @@ class PlusCal extends TargetTranslator {
   private def translateActor(name: String, instructions: mutable.Map[Int, IRInstruction]): String = {
     val sb = new StringBuilder()
     sb.append(processDecl(name) + "\n")
-    // These are also referenced outside the process by MsgDeliveredProperty
-    def received(msg: String): String = s"cur_msg_${name.length}_${name}_$msg"
-
     sb.append("variables\n")
     // Declare finishing variable for current actor
     sb.append(indent + s"${name}_finished = FALSE,\n")
-    // Declare message variables
-    val msgVars = collectMsgVars(instructions.values)
-    msgVars.foreach { msgName =>
-      sb.append(indent + s"${received(msgName)} = \"\",\n")
-    }
     // Declare loop guards
     val guardVars = collectGuardVars(instructions.values)
     guardVars.foreach { (v, n) =>
@@ -137,11 +135,17 @@ class PlusCal extends TargetTranslator {
     }
     if (sb.endsWith(",\n"))
       sb.setLength(sb.length - 2)
-    if (msgVars.nonEmpty || guardVars.nonEmpty || schedulerVars.nonEmpty)
+    if (guardVars.nonEmpty || schedulerVars.nonEmpty)
       sb.append("\n")
 
     sb.append(";\n")
     sb.append("begin\n")
+
+    def receive(queueName: String, msg: String, depth: Int): Unit = {
+      val queue = s"channels[\"${getChannelName(queueName)}\"]"
+      sb.append(indent * depth + s"await Len($queue) > 0 $and Head($queue) = \"${getMsgName(msg)}\";\n")
+      sb.append(indent * depth + s"${recordDelivery("recv", queueName, msg)}$queue := Tail($queue);\n")
+    }
 
     // Traverse all instructions, translating them (almost) independently
     val sortedIds = instructions.keys.toSeq.sorted
@@ -155,25 +159,20 @@ class PlusCal extends TargetTranslator {
         case IRQueuePush(_, _, s, next, q, msg) =>
           val qName = getChannelName(q)
           val queue = s"channels[\"$qName\"]"
+          sb.append(indent + s"await Len($queue) < $channelSizeLimit; $queue := Append($queue, \"${getMsgName(msg)}\"); ")
+          sb.append(recordDelivery("send", q, msg))
           if isParallel(instr) then
-            sb.append(s"await Len($queue) < $channelSizeLimit; $queue := Append($queue, \"${getMsgName(msg)}\"); ${getSchedVarName(s._1, s._2)} := $next; goto L_${s._1};\n")
+            sb.append(s"${getSchedVarName(s._1, s._2)} := $next; goto L_${s._1};\n")
           else
-            sb.append(indent + s"await Len($queue) < $channelSizeLimit; $queue := Append($queue, \"${getMsgName(msg)}\"); goto L_$next;\n")
+            sb.append(s"goto L_$next;\n")
 
         case IRQueuePop(_, _, s, next, q, msg) =>
-          val qName = getChannelName(q)
-          val queue = s"channels[\"$qName\"]"
-          val msgStr = s"\"${getMsgName(msg)}\""
+          receive(q, msg, 1)
           if isParallel(instr) then
-            sb.append(indent + s"await Len($queue) > 0 $and Head($queue) = $msgStr;\n")
-            sb.append(indent + s"${received(msg)} := Head($queue); $queue := Tail($queue);\n")
             sb.append(indent + s"${getSchedVarName(s._1, s._2)} := $next;")
             sb.append(indent + s"goto L_${s._1};\n")
           else
-            sb.append(indent + s"await Len($queue) > 0 $and Head($queue) = $msgStr;\n")
-            sb.append(indent + s"${received(msg)} := Head($queue); $queue := Tail($queue);\n")
             sb.append(indent + s"goto L_$next;\n")
-          msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> ${received(msg)} = $msgStr)"
 
         case IRJump(_, _, _, target) =>
           sb.append(s"goto L_$target;\n")
@@ -214,31 +213,16 @@ class PlusCal extends TargetTranslator {
           val multipleBranches = cases.size > 1 || otherwise.nonEmpty
           if multipleBranches then
             sb.append(indent + "either\n")
-          if isParallel(instr) then
-            cases.zipWithIndex.foreach { case (c, i) =>
-              if (i > 0)
-                sb.append(indent + s"or\n")
-              val qName = getChannelName(c.queueName)
-              val queue = s"channels[\"$qName\"]"
-              sb.append(indent * 2 + s"await Len($queue) > 0 $and Head($queue) = \"${getMsgName(c.msg)}\";\n")
-              sb.append(indent * 2 + s"${received(c.msg)} := Head($queue); $queue := Tail($queue);\n")
+          cases.zipWithIndex.foreach { case (c, i) =>
+            if (i > 0)
+              sb.append(indent + s"or\n")
+            receive(c.queueName, c.msg, 2)
+            if isParallel(instr) then
               sb.append(indent * 2 + s"${getSchedVarName(s._1, s._2)} := ${c.bodyStart};\n")
-              val msgStr = s"\"${getMsgName(c.msg)}\""
-              msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> ${received(c.msg)} = $msgStr)"
               sb.append(indent * 2 + s"goto L_${s._1};\n")
-            }
-          else
-            cases.zipWithIndex.foreach { case (c, i) =>
-              if (i > 0)
-                sb.append(indent + s"or\n")
-              val qName = getChannelName(c.queueName)
-              val queue = s"channels[\"$qName\"]"
-              sb.append(indent * 2 + s"await Len($queue) > 0 $and Head($queue) = \"${getMsgName(c.msg)}\";\n")
-              sb.append(indent * 2 + s"${received(c.msg)} := Head($queue); $queue := Tail($queue);\n")
-              val msgStr = s"\"${getMsgName(c.msg)}\""
-              msgDeliveredProperties = msgDeliveredProperties :+ s"(Len($queue) > 0 $and Head($queue) = $msgStr ~> ${received(c.msg)} = $msgStr)"
+            else
               sb.append(indent * 2 + s"goto L_${c.bodyStart};\n")
-            }
+          }
 
           otherwise match {
             case Some(otherwiseStart) =>
@@ -325,17 +309,6 @@ class PlusCal extends TargetTranslator {
     sb.toString()
   }
 
-  private def collectGlobalInfo(actors: mutable.Map[String, mutable.Map[Int, IRInstruction]]): Set[String] = {
-    val queues = mutable.Set[String]()
-    actors.values.foreach(_.values.foreach {
-      case IRQueuePush(_, _, _, _, q, m) => queues.add(q);
-      case IRQueuePop(_, _, _, _, q, m) => queues.add(q);
-      case IRBranch(_, _, _, cases, _) => cases.foreach { c => queues.add(c.queueName) }
-      case _ =>
-    })
-    queues.toSet
-  }
-
   override def logicIsSupported(logic: String): Boolean =
     logic match
       case "ltl" => true
@@ -394,23 +367,10 @@ class PlusCal extends TargetTranslator {
     val sb = new StringBuilder()
     sb.append("SPECIFICATION Spec\n\n")
 
-    val properties = mutable.ListBuffer[String]()
-    var finishingEnabled = false
-    if (isPropEnabled("finishing") && finishedProperties.nonEmpty)
-      properties.append("FinishingProperty")
-      finishingEnabled = true
-    if (isPropEnabled("msg") && msgDeliveredProperties.nonEmpty)
-      properties.append("MsgDeliveredProperty")
-    var validityEnabled = false
-    if (isPropEnabled("validity") && finishedProperties.nonEmpty)
-      properties.append("ValidityProperty")
-      validityEnabled = true
-
-    if (!finishingEnabled && !validityEnabled)
-      sb.append("\nCHECK_DEADLOCK FALSE\n") // Most likely the protocol is not finishing so no reason to check deadlocks
+    if !isPropEnabled("AllTemplateProperties") || finishedProperties.isEmpty then
+      sb.append("CHECK_DEADLOCK FALSE\n")
 
     sb.append("PROPERTIES\n")
-    properties.foreach { p => sb.append(indent + s"$p\n") }
 
     sb.toString()
   }

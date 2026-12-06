@@ -1,7 +1,7 @@
 package Translator.Target
 
 import Translator.Frontend.{Mangling, UserSpec}
-import Translator.IR.{IRBranch, IRInstruction, IRJumpGuard, IRParallelExec, IRQueuePop}
+import Translator.IR.{IRBranch, IRInstruction, IRJumpGuard, IRParallelExec, IRQueuePop, IRQueuePush}
 import Translator.Mapping.SourceMapper
 
 import scala.collection.mutable
@@ -78,14 +78,13 @@ trait TargetTranslator:
     case queueEndpoints(receiver, sender) => Mangling.channel(receiver, sender)
     case _ => n.replace("[", "_").replace("]", "").replaceAll("[^a-zA-Z0-9_]", "_")
   def getMsgName(m: String): String = s"MSG_$m"
-  // Messages variables
-  def collectMsgVars(instrs: Iterable[IRInstruction]): Set[String] = {
-    instrs.flatMap {
-      case IRQueuePop(_, _, _, _, _, name) => List(name)
-      case IRBranch(_, _, _, cases, _) => cases.map(_.msg)
+  protected def collectChannelMessages(instrs: Iterable[IRInstruction]): List[(String, String)] =
+    instrs.iterator.flatMap {
+      case p: IRQueuePush => List(p.queueName -> p.msg)
+      case p: IRQueuePop => List(p.queueName -> p.msg)
+      case b: IRBranch => b.cases.map(c => c.queueName -> c.msg)
       case _ => Nil
-    }.toSet
-  }
+    }.toSet.toList.sorted
   def getSchedVarName(parallelBlockNum: Int, branchNum: Int): String =
     s"sched_block${parallelBlockNum}_branch$branchNum"
   // Guard vars for loops

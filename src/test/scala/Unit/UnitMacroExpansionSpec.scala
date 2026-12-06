@@ -267,9 +267,10 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       target.setOutputFile(dir.resolve("Remaining.tla").toString)
       val code = target.translate(result.ir)
       val token = msg("T", 1)
-      val declaration = "([a-zA-Z0-9_]+) = \"\"".r.findFirstMatchIn(code)
-        .getOrElse(fail(s"Missing receive variable declaration in $code"))
-      assert(code.contains(s"${declaration.group(1)} := Head("))
+      val channel = Mangling.channel(actor("A", 1), "Source")
+      val received = s"recv_${channel}_MSG_$token"
+      assert(code.contains(s"$received = FALSE"))
+      assert(code.contains(s"$received := TRUE"))
       assert(code.contains(s"\"MSG_$token\""))
       val alternatives = code.linesIterator.map(_.trim).filter(Set("either", "or", "end either;")).toList
       assert(alternatives == List("either", "or", "end either;"))
