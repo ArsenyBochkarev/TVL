@@ -72,18 +72,18 @@ Both labels in this example refer to the same send. A label with no following st
 Some labels' names can be used to construct a template-based specifications, see [label-based.md](../specifications/label-based.md) document.
 
 ### `send`
-Asynchronously sends a message (which acts as a simple token without payload) to the target actor's message queue. You can optionally specify the number of times to send the message sequentially.
+Asynchronously sends a message (which acts as a simple token without payload) to the target actor's message queue. A send with a positive count is a macro that expands into that many consecutive `send` statements. Other actors can run between them. A count of zero expands to one `skip`.
 ```
 send Msg to Receiver;
 send 3 Msg to Receiver; // Sends 'Msg' 3 times sequentially
 ```
 
-In the common body of an actor family, `send Msg to R[lo..hi]` sends the same token to each recipient in ascending order, including both endpoints. For example, `send Echo to R[1..3]` expands to three separate sends to `R[1]`, `R[2]` and `R[3]`. Other actors can run between these steps. Every recipient in a nonempty range must exist. Labels before a nonempty ranged send refer to its first send.
+In the common body of an actor family, `send Msg to R[lo..hi]` visits each recipient in ascending order, including both endpoints. For example, `send 2 Echo to R[1..3]` expands to two sends to `R[1]`, then two to `R[2]`, then two to `R[3]`. With a count of zero, each recipient contributes one `skip`. Every recipient must exist. A label before the send refers to the first expanded statement.
 
 If `lo > hi`, the range is empty and the send contributes no statements for that family member. Any labels before it refer to the next statement in the same block. If the empty send ends the block, it is valid only when there are no labels waiting for a statement.
 
 ### `receive`
-Blocks the actor's execution until the specified message arrives at the head of the queue from the specified actor. Optionally supports repeating the receive operation `N` times sequentially.
+Blocks the actor's execution until the specified message is at the head of the queue from the specified actor. A receive with a positive count is a macro that expands before IR generation into that many consecutive `receive` statements. Each receive waits independently for the next matching message. A count of zero expands to one `skip`. A label before the receive refers to the first expanded statement.
 ```
 receive Msg from Sender;
 receive 2 Msg from Sender; // Waits to receive 'Msg' twice sequentially

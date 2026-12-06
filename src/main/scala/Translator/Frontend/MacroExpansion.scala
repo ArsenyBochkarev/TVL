@@ -8,7 +8,7 @@ import org.antlr.v4.runtime.tree.{ParseTree, TerminalNode}
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 
-/** Expands actor families, index ranges and shared receive branches into ordinary TVL before IR generation
+/** Expands actor families, index ranges, counted sends and receives, and shared receive branches into ordinary TVL before IR generation
   *
   * 1. Read the original parse tree, register specializations and select the common or specialized body for each member
   * 2. Emit ordinary TVL tokens for the selected bodies and specifications, copying source positions
@@ -234,10 +234,10 @@ object MacroExpansion {
       case item: Block_itemContext =>
         item.label_def().asScala.foreach(emitLabel(_, scope))
         visit(item.statement(), scope)
-      case send: Send_stmtContext if ranged(send.actor_name().index_slot()) => emitRangedSend(send, scope)
+      case s: Send_stmtContext => emitTransfers(s.getStart, s.NUMBER(), s.msg_name(), s.TO(), s.actor_name(), scope)
+      case r: Receive_stmtContext => emitTransfers(r.getStart, r.NUMBER(), r.msg_name(), r.FROM(), r.actor_name(), scope)
       case alts: Receive_alts_stmtContext => emitAlts(alts, scope)
       case ref: Actor_nameContext => emitName(ref.getStart, actorName(ref, scope))
-      case ref: Msg_nameContext => emitName(ref.getStart, message(ref, scope))
       case term: TerminalNode => emit(term.getSymbol)
       case _ => children(node).foreach(visit(_, scope))
     }
@@ -253,20 +253,29 @@ object MacroExpansion {
       emit(label.getStop)
     }
 
-    private def emitRangedSend(send: Send_stmtContext, scope: Scope): Unit = {
-      val ref = send.actor_name()
-      val slot = ref.index_slot()
-      if slot.binder != null then fail(slot.getStart, "a send destination range has no index binder")
-      val bounds = range(slot, scope)
-      val f = family(ref)
-      checkRange(f, bounds, ref.getStart)
-      val msg = message(send.msg_name(), scope)
-      bounds.values.foreach { i =>
-        emit(send.SEND().getSymbol)
-        Option(send.NUMBER()).foreach(n => emit(n.getSymbol))
-        emitName(send.msg_name().getStart, msg)
-        emit(send.TO().getSymbol)
-        emitName(ref.getStart, Mangling.actor(f.name, i))
+    private def emitTransfers(keyword: Token, count: TerminalNode, msg: Msg_nameContext, direction: TerminalNode,
+                              peer: Actor_nameContext, scope: Scope): Unit = {
+      val msgName = message(msg, scope)
+      val slot = peer.index_slot()
+      val peers =
+        if keyword.getType == TVLParser.SEND && ranged(slot) then
+          if slot.binder != null then fail(slot.getStart, "a send destination range has no index binder")
+          val bounds = range(slot, scope)
+          val f = family(peer)
+          checkRange(f, bounds, peer.getStart)
+          bounds.values.map(i => Mangling.actor(f.name, i))
+        else Iterator.single(actorName(peer, scope))
+
+      lazy val repetitions = Option(count).fold(1) { n =>
+        n.getText.toIntOption.getOrElse(fail(n.getSymbol, s"message count exceeds ${Int.MaxValue}"))
+      }
+      peers.foreach { name =>
+        if repetitions == 0 then emitAs(keyword, TVLParser.SKIP_RULE, "skip")
+        else for _ <- 0 until repetitions do
+          emit(keyword)
+          emitName(msg.getStart, msgName)
+          emit(direction.getSymbol)
+          emitName(peer.getStart, name)
       }
     }
 

@@ -17,13 +17,14 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     (FrontendPipeline.parse(tokens), tokens)
   }
 
-  private def assertExpansion(source: String, expected: String): Unit = {
+  private def assertExpansion(source: String, expected: String): TVLParser.ProgramContext = {
     val (tree, tokens) = parse(source)
     val expanded = MacroExpansion.expand(tree, tokens)
     val (ordinary, _) = parse(expected)
     // Statement terminators are optional in TVL. The two trees must otherwise
     // spell the same sequence of concrete declarations, labels and statements
     assert(expanded.getText.replace(";", "") == ordinary.getText.replace(";", ""))
+    expanded
   }
 
   private def compile(source: String) =
@@ -68,15 +69,45 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
         |""".stripMargin,
       s"""module Ring
          |actor Monitor interacts with $r1, $r2 {
-         |    receive 2 $t1 from $r1
+         |    receive $t1 from $r1
+         |    receive $t1 from $r1
          |    send $t2 to $r2
          |}
-         |actor $r1 { sent: send 2 $t1 to Monitor }
+         |actor $r1 { sent: send $t1 to Monitor; send $t1 to Monitor }
          |actor $r2 {
          |    send $t2 to $r1
          |    receive alts { $t1 from $r1 => { send $t1 to Monitor } }
          |}
          |""".stripMargin)
+  }
+
+  test("counted sends and receives expand to ordinary statements with their original labels and source lines") {
+    val source =
+      """module Counts
+        |actor A {
+        |    tx: send 3 M to A;
+        |    rx: receive 2 M from A;
+        |    send 1 N to A;
+        |    receive 1 N from A;
+        |    noSend: send 0 N to A;
+        |    noReceive: receive 0 N from A;
+        |}""".stripMargin
+    val expanded = assertExpansion(source,
+      """module Counts actor A {
+        |    tx: send M to A; send M to A; send M to A
+        |    rx: receive M from A; receive M from A
+        |    send N to A; receive N from A
+        |    noSend: skip; noReceive: skip
+        |}""".stripMargin)
+    val items = expanded.module_def().actor_def(0).block().block_item().asScala
+    assert(items.map(_.statement().getStart.getLine).toList == List(3, 3, 3, 4, 4, 5, 6, 7, 8))
+  }
+
+  test("an oversized message count is reported at its source position") {
+    val source = "module Counts actor A {\n    receive 2147483648 M from A\n}"
+    val (tree, tokens) = parse(source)
+    val error = intercept[FrontendException](MacroExpansion.expand(tree, tokens))
+    assert(error.getMessage.contains("line 2:13: message count exceeds 2147483647"), error.getMessage)
   }
 
   test("specialization suppresses an out-of-range reference in the replaced body") {
@@ -113,8 +144,9 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assertExpansion(
       """module Ranges
         |actors [i in 2..2] A {
-        |    first: send T[i] to R[3..4]
-        |    send Empty to R[5..4]
+        |    first: send 2 T[i] to R[3..4]
+        |    send 0 Empty to R[3..4]
+        |    send 0 Empty to R[5..4]
         |    receive alts {
         |        T[j in 1..2] from R[k in 3..4] => { seen: send T[j] to R[k] }
         |        U[j] from R[j in 3..4] => { skip }
@@ -128,7 +160,10 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       s"""module Ranges
          |actor $a {
          |    first: send $t2 to $r3
+         |    send $t2 to $r3
          |    send $t2 to $r4
+         |    send $t2 to $r4
+         |    skip; skip
          |    receive alts {
          |        $t1 from $r3 => { ${label("seen", 1, 3)}: send $t1 to $r3 }
          |        $t1 from $r4 => { ${label("seen", 1, 4)}: send $t1 to $r4 }
@@ -147,11 +182,11 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
   }
 
   test("grouped headers generate the same IR as explicit branches in ordinary and specialized actors") {
-    val grouped = """X from A => Y from A => { send Ack to A; break }
+    val grouped = """X from A => Y from A => { send 2 Ack to A; break }
                     |X from A => Z from A => { break }
                     |Done from A => { skip }
                     |otherwise => { skip }""".stripMargin
-    val explicit = """X from A => { send Ack to A; break } Y from A => { send Ack to A; break }
+    val explicit = """X from A => { send Ack to A; send Ack to A; break } Y from A => { send Ack to A; send Ack to A; break }
                      |X from A => { break } Z from A => { break }
                      |Done from A => { skip }
                      |otherwise => { skip }""".stripMargin
@@ -522,6 +557,8 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     "a group whose ranges all disappear with only otherwise left" ->
       "actors [i in 1..1] A { receive alts { M[j in 2..1] from A[i] => N from A[k in 1..0] => {} otherwise => {} } }",
     "last member exceeds its family" -> "actors [i in 1..2] A { send M to A[i+1] }",
+    "out-of-bounds destination of a zero-count send" -> "actors [i in 1..1] A { send 0 M to A[i+1] }",
+    "unbound message index in a zero-count receive" -> "actor A { receive 0 M[j] from A }",
     "cyclic family addressed from outside" -> "actors [i in 1..2 cyclic] A {} actor B { send M to A[0] }",
     "different cyclic family addressed from a family" ->
       "actors [i in 1..2 cyclic] A {} actors [k in 1..3 cyclic] B { send M to A[k] }",
