@@ -63,52 +63,62 @@ active proctype Client2() {
     od
 }
 
+// Alternate priority between inputs, taking the available input when the other queue is empty
+inline receive_next(inbox, other, turn, side, msg, key) {
+    atomic {
+        (turn == side || len(other) == 0) && inbox?[msg] ->
+        inbox?msg;
+        mark_received(key);
+        turn = !turn
+    }
+}
+
 active proctype Gateway() {
-    observer_ready;
     byte confirmations;
-    if
-    :: atomic { client1_gateway?PayReq; mark_received(0) } ->
-        atomic { gateway_broker!PayReq1; mark_sent(10) }
-    :: atomic { client2_gateway?PayReq; mark_received(1) } ->
-        atomic { gateway_broker!PayReq2; mark_sent(11) }
-    fi;
+    bit turn;
+    observer_ready;
     do
-    :: confirmations == 2 -> break
     :: confirmations < 2 ->
         if
-        :: atomic { client1_gateway?Thanks; mark_received(2) }
-        :: atomic { client2_gateway?Thanks; mark_received(3) }
-        fi;
-        confirmations++
+        :: receive_next(client1_gateway, client2_gateway, turn, 0, PayReq, 0) ->
+            atomic { gateway_broker!PayReq1; mark_sent(10) }
+        :: receive_next(client1_gateway, client2_gateway, turn, 0, Thanks, 2) ->
+            confirmations++
+        :: receive_next(client2_gateway, client1_gateway, turn, 1, PayReq, 1) ->
+            atomic { gateway_broker!PayReq2; mark_sent(11) }
+        :: receive_next(client2_gateway, client1_gateway, turn, 1, Thanks, 3) ->
+            confirmations++
+        fi
+    :: else -> break
     od;
     atomic { gateway_broker!Thanks; mark_sent(12) }
 }
 
 active proctype Broker() {
+    bit turn;
     observer_ready;
-    if
-    :: atomic { gateway_broker?PayReq1; mark_received(10) } ->
+    do
+    :: receive_next(gateway_broker, processor_broker, turn, 0, PayReq1, 10) ->
         atomic { broker_processor!PayReq1; mark_sent(13) };
         atomic { broker_client1!Ack; mark_sent(4) }
-    :: atomic { gateway_broker?PayReq2; mark_received(11) } ->
+    :: receive_next(gateway_broker, processor_broker, turn, 0, PayReq2, 11) ->
         atomic { broker_processor!PayReq2; mark_sent(14) };
         atomic { broker_client2!Ack; mark_sent(5) }
-    fi;
-    do
-    :: atomic { processor_broker?Lost1; mark_received(16) } ->
+    :: receive_next(processor_broker, gateway_broker, turn, 1, Lost1, 16) ->
         atomic { broker_client1!Lost; mark_sent(8) }
-    :: atomic { processor_broker?Lost2; mark_received(17) } ->
+    :: receive_next(processor_broker, gateway_broker, turn, 1, Lost2, 17) ->
         atomic { broker_client2!Lost; mark_sent(9) }
-    :: atomic { processor_broker?Processed1; mark_received(18) } ->
+    :: receive_next(processor_broker, gateway_broker, turn, 1, Processed1, 18) ->
         atomic { broker_client1!Processed; mark_sent(6) }
-    :: atomic { processor_broker?Processed2; mark_received(19) } ->
+    :: receive_next(processor_broker, gateway_broker, turn, 1, Processed2, 19) ->
         atomic { broker_client2!Processed; mark_sent(7) }
-    :: atomic { processor_broker?TryAgain1; mark_received(20) } ->
+    :: receive_next(processor_broker, gateway_broker, turn, 1, TryAgain1, 20) ->
         atomic { broker_processor!PayReq1; mark_sent(13) }
-    :: atomic { processor_broker?TryAgain2; mark_received(21) } ->
+    :: receive_next(processor_broker, gateway_broker, turn, 1, TryAgain2, 21) ->
         atomic { broker_processor!PayReq2; mark_sent(14) }
-    :: atomic { gateway_broker?Thanks; mark_received(12) } ->
-        atomic { broker_processor!Thanks; mark_sent(15) }
+    :: receive_next(gateway_broker, processor_broker, turn, 0, Thanks, 12) ->
+        atomic { broker_processor!Thanks; mark_sent(15) };
+        break
     od
 }
 

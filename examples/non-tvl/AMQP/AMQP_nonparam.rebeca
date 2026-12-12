@@ -1,9 +1,33 @@
-reactiveclass Client1 (20) {
+// AMQP.property observes one nondeterministically selected message per sender
+// Every marked copy is counted once by the message server that handles it
+abstract reactiveclass DeliveryEndpoint (20) {
+    statevars {
+        byte markedSends;
+        byte markedReceives;
+    }
+
+    boolean mark(boolean select) {
+        if (select && markedSends == 0) {
+            markedSends = 1;
+            return true;
+        }
+        return false;
+    }
+
+    void received(boolean marked) {
+        if (marked) {
+            markedReceives++;
+        }
+    }
+}
+
+reactiveclass Client1 extends DeliveryEndpoint (20) {
     knownrebecs {
         Gateway gateway;
     }
     statevars {
         boolean ready;
+        boolean lossDetected;
         boolean finished;
     }
 
@@ -14,28 +38,32 @@ reactiveclass Client1 (20) {
     msgsrv start() {
         ready = false;
         finished = false;
-        gateway.pay(1);
+        gateway.pay(1, mark(?(true, false)));
     }
 
-    msgsrv ack() {
+    msgsrv ack(boolean marked) {
+        received(marked);
         ready = true;
     }
 
-    msgsrv lost() {
+    msgsrv lost(boolean marked) {
+        received(marked);
         if (ready && !finished) {
-            gateway.pay(1);
+            lossDetected = !lossDetected;
+            gateway.pay(1, mark(?(true, false)));
         }
     }
 
-    msgsrv processed() {
+    msgsrv processed(boolean marked) {
+        received(marked);
         if (ready && !finished) {
-            gateway.thanks();
+            gateway.thanks(mark(?(true, false)));
             finished = true;
         }
     }
 }
 
-reactiveclass Client2 (20) {
+reactiveclass Client2 extends DeliveryEndpoint (20) {
     knownrebecs {
         Gateway gateway;
     }
@@ -51,136 +79,146 @@ reactiveclass Client2 (20) {
     msgsrv start() {
         ready = false;
         finished = false;
-        gateway.pay(2);
+        gateway.pay(2, mark(?(true, false)));
     }
 
-    msgsrv ack() {
+    msgsrv ack(boolean marked) {
+        received(marked);
         ready = true;
     }
 
-    msgsrv lost() {
+    msgsrv lost(boolean marked) {
+        received(marked);
         if (ready && !finished) {
-            gateway.pay(2);
+            gateway.pay(2, mark(?(true, false)));
         }
     }
 
-    msgsrv processed() {
+    msgsrv processed(boolean marked) {
+        received(marked);
         if (ready && !finished) {
-            gateway.thanks();
+            gateway.thanks(mark(?(true, false)));
             finished = true;
         }
     }
 }
 
-reactiveclass Gateway (20) {
+reactiveclass Gateway extends DeliveryEndpoint (20) {
     knownrebecs {
         Broker broker;
     }
+    // Each client sends Thanks once after a successful payment
     statevars {
-        boolean accepted;
         int acknowledgements;
     }
 
     Gateway() {
-        accepted = false;
         acknowledgements = 0;
     }
 
-    msgsrv pay(int client) {
-        if (!accepted) {
-            accepted = true;
-            broker.pay(client);
-        }
+    msgsrv pay(int client, boolean marked) {
+        received(marked);
+        broker.pay(client, mark(?(true, false)));
     }
 
-    msgsrv thanks() {
-        if (accepted && acknowledgements < 2) {
+    msgsrv thanks(boolean marked) {
+        received(marked);
+        if (acknowledgements < 2) {
             acknowledgements++;
             if (acknowledgements == 2) {
-                broker.thanks();
+                broker.thanks(mark(?(true, false)));
             }
         }
     }
 }
 
-reactiveclass Broker (20) {
+reactiveclass Broker extends DeliveryEndpoint (20) {
     knownrebecs {
         Client1 first;
         Client2 second;
         PayProcessor processor;
     }
-    statevars {
-        boolean accepted;
-    }
-
     Broker() {
-        accepted = false;
     }
 
-    msgsrv pay(int client) {
-        if (!accepted) {
-            accepted = true;
-            processor.pay(client);
-            if (client == 1) {
-                first.ack();
-            } else {
-                second.ack();
-            }
-        }
-    }
-
-    msgsrv lost(int client) {
+    msgsrv pay(int client, boolean marked) {
+        received(marked);
+        processor.pay(client, mark(?(true, false)));
         if (client == 1) {
-            first.lost();
+            first.ack(mark(?(true, false)));
         } else {
-            second.lost();
+            second.ack(mark(?(true, false)));
         }
     }
 
-    msgsrv processed(int client) {
+    msgsrv lost(int client, boolean marked) {
+        received(marked);
         if (client == 1) {
-            first.processed();
+            first.lost(mark(?(true, false)));
         } else {
-            second.processed();
+            second.lost(mark(?(true, false)));
         }
     }
 
-    msgsrv tryAgain(int client) {
-        processor.pay(client);
+    msgsrv processed(int client, boolean marked) {
+        received(marked);
+        if (client == 1) {
+            first.processed(mark(?(true, false)));
+        } else {
+            second.processed(mark(?(true, false)));
+        }
     }
 
-    msgsrv thanks() {
-        processor.thanks();
+    msgsrv tryAgain(int client, boolean marked) {
+        received(marked);
+        processor.pay(client, mark(?(true, false)));
+    }
+
+    msgsrv thanks(boolean marked) {
+        received(marked);
+        processor.thanks(mark(?(true, false)));
     }
 }
 
-reactiveclass PayProcessor (20) {
+reactiveclass PayProcessor extends DeliveryEndpoint (20) {
     knownrebecs {
         Broker broker;
     }
     statevars {
         boolean finished;
+        boolean firstLossReported;
     }
 
     PayProcessor() {
         finished = false;
     }
 
-    msgsrv pay(int client) {
+    msgsrv pay(int client, boolean marked) {
+        received(marked);
         if (!finished) {
             int outcome = ?(0, 1, 2);
             if (outcome == 0) {
-                broker.lost(client);
+                if (client == 1) {
+                    firstLossReported = !firstLossReported;
+                }
+                broker.lost(client, mark(?(true, false)));
             } else if (outcome == 1) {
-                broker.tryAgain(client);
+                broker.tryAgain(client, mark(?(true, false)));
             } else {
-                broker.processed(client);
+                broker.processed(client, mark(?(true, false)));
             }
         }
     }
 
-    msgsrv thanks() {
+    msgsrv thanks(boolean marked) {
+        received(marked);
         finished = true;
+        self.idle();
+    }
+
+    // After the final Thanks, stutter so RMC can distinguish shutdown from a deadlock
+    msgsrv idle() {
+        self.idle();
     }
 }
 

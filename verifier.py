@@ -402,6 +402,13 @@ def parse_spin_output(target_file, source_map, source_code):
     pml_labels = extract_labels_from_pml(target_file)
     parallel_lines = spin_parallel_lines(target_file)
 
+    fairness_define = ""
+    if FAIRNESS == "weak":
+        # SPIN supports 4 * NFAIR - 2 processes, including init and the LTL claim
+        actors = len(re.findall(r"^\s*run\s+\w+\s*\(", content, re.MULTILINE))
+        processes = actors + 2
+        fairness_define = f" -DNFAIR={max(2, (processes + 5) // 4)}"
+
     base_name = os.path.basename(target_file)
     local_trail = f"{base_name}.trail"
     target_trail = f"{target_file}.trail"
@@ -421,7 +428,7 @@ def parse_spin_output(target_file, source_map, source_code):
 
         gen_cmd = f"{SPIN_CMD} -a {target_file}"
         gen_result = run_cmd(gen_cmd)
-        build_result = run_cmd("gcc -O2 pan.c -o pan.out")
+        build_result = run_cmd(f"gcc -O2{fairness_define} pan.c -o pan.out")
         if gen_result.returncode != 0 or build_result.returncode != 0:
             # A failed generation/build must not be mistaken for a verdict:
             # no "errors: 0" below => FAILED without a trail => the caller
@@ -432,15 +439,26 @@ def parse_spin_output(target_file, source_map, source_code):
         # -f: accept only weakly fair execution sequences (pan flag); "none"
         # checks all paths, "strong" never reaches here (rejected in __main__)
         fair_flag = " -f" if FAIRNESS == "weak" else ""
-        pan_result = run_cmd(f"./pan.out -a{fair_flag} -N {prop}")
+        depth = 10000
+        while True:
+            pan_result = run_cmd(f"./pan.out -a{fair_flag} -m{depth} -N {prop}")
+            report = pan_result.stdout + pan_result.stderr
+            no_errors = (pan_result.returncode == 0 and "errors: 0" in report
+                         and "Search not completed" not in report)
+            if not no_errors or "max search depth too small" not in report:
+                break
+            depth *= 2
 
-        if "errors: 0" in pan_result.stdout:
+        if no_errors:
             print(f"RESULT: SUCCESS for {display_prop}")
         else:
             print(f"RESULT: FAILED for {display_prop}")
             print("-" * 50)
 
-            if os.path.exists(local_trail) and os.path.abspath(local_trail) != os.path.abspath(target_trail):
+            if not os.path.exists(local_trail):
+                print(display_names(report))
+                continue
+            if os.path.abspath(local_trail) != os.path.abspath(target_trail):
                 shutil.copy2(local_trail, target_trail)
 
             trace_cmd = f"{SPIN_CMD} -t -p {target_file}"

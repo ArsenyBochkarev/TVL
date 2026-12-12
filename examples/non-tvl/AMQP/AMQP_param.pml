@@ -45,42 +45,63 @@ recovery_loss_detected:
     od
 }
 
+// Alternate priority between inputs, taking the available input when the other queue is empty
+inline receive_next(inbox, other, turn, side, msg, key) {
+    atomic {
+        (turn == side || len(other) == 0) && inbox?[msg] ->
+        inbox?msg;
+        mark_received(key);
+        turn = !turn
+    }
+}
+
+inline receive_next_tagged(inbox, other, turn, side, msg, client, key) {
+    atomic {
+        (turn == side || len(other) == 0) && inbox?[msg,client] ->
+        inbox?msg,client;
+        mark_received(key);
+        turn = !turn
+    }
+}
+
 active proctype Gateway() {
-    observer_ready;
     byte confirmations;
-    if
-    :: atomic { client_gateway[0]?PayReq; mark_received(0) } ->
-        atomic { gateway_broker!PayReq,0; mark_sent(10) }
-    :: atomic { client_gateway[1]?PayReq; mark_received(1) } ->
-        atomic { gateway_broker!PayReq,1; mark_sent(11) }
-    fi;
+    bit turn;
+    observer_ready;
     do
-    :: confirmations == 2 -> break
     :: confirmations < 2 ->
         if
-        :: atomic { client_gateway[0]?Thanks; mark_received(2) }
-        :: atomic { client_gateway[1]?Thanks; mark_received(3) }
-        fi;
-        confirmations++
+        :: receive_next(client_gateway[0], client_gateway[1], turn, 0, PayReq, 0) ->
+            atomic { gateway_broker!PayReq,0; mark_sent(10) }
+        :: receive_next(client_gateway[0], client_gateway[1], turn, 0, Thanks, 2) ->
+            confirmations++
+        :: receive_next(client_gateway[1], client_gateway[0], turn, 1, PayReq, 1) ->
+            atomic { gateway_broker!PayReq,1; mark_sent(11) }
+        :: receive_next(client_gateway[1], client_gateway[0], turn, 1, Thanks, 3) ->
+            confirmations++
+        fi
+    :: else -> break
     od;
     atomic { gateway_broker!Thanks,0; mark_sent(12) }
 }
 
 active proctype Broker() {
-    observer_ready;
     byte client;
-    atomic { gateway_broker?PayReq,client; mark_received(10 + client) };
-    atomic { broker_processor!PayReq,client; mark_sent(13 + client) };
-    atomic { broker_client[client]!Ack; mark_sent(4 + client) };
+    bit turn;
+    observer_ready;
     do
-    :: atomic { processor_broker?Lost,client; mark_received(16 + client) } ->
+    :: receive_next_tagged(gateway_broker, processor_broker, turn, 0, PayReq, client, 10 + client) ->
+        atomic { broker_processor!PayReq,client; mark_sent(13 + client) };
+        atomic { broker_client[client]!Ack; mark_sent(4 + client) }
+    :: receive_next_tagged(processor_broker, gateway_broker, turn, 1, Lost, client, 16 + client) ->
         atomic { broker_client[client]!Lost; mark_sent(8 + client) }
-    :: atomic { processor_broker?Processed,client; mark_received(18 + client) } ->
+    :: receive_next_tagged(processor_broker, gateway_broker, turn, 1, Processed, client, 18 + client) ->
         atomic { broker_client[client]!Processed; mark_sent(6 + client) }
-    :: atomic { processor_broker?TryAgain,client; mark_received(20 + client) } ->
+    :: receive_next_tagged(processor_broker, gateway_broker, turn, 1, TryAgain, client, 20 + client) ->
         atomic { broker_processor!PayReq,client; mark_sent(13 + client) }
-    :: atomic { gateway_broker?Thanks,0; mark_received(12) } ->
-        atomic { broker_processor!Thanks,0; mark_sent(15) }
+    :: receive_next_tagged(gateway_broker, processor_broker, turn, 0, Thanks, 0, 12) ->
+        atomic { broker_processor!Thanks,0; mark_sent(15) };
+        break
     od
 }
 

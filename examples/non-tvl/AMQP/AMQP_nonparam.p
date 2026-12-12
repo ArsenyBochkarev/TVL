@@ -1,157 +1,190 @@
+type tPayment = (client: machine, watched: bool);
 event eConfigure: machine;
-event ePay: machine;
-event eAck;
-event eProcessed;
-event eLost;
-event eClientLost: machine;
-event eClientProcessed: machine;
-event eTryAgain: machine;
-event eThanks;
+event ePay: tPayment;
+event eAck: tPayment;
+event eProcessed: tPayment;
+event eLost: tPayment;
+event eClientLost: tPayment;
+event eClientProcessed: tPayment;
+event eTryAgain: tPayment;
+event eThanks: tPayment;
+
+event eMessageSelected;
+event eSelectedMessageReceived;
+event eFirstClient: machine;
+event eLossDetected: machine;
+
+// One sender may mark one outgoing message, including any copy sent on a retry
+fun SendPayment(mayWatch: bool, target: machine, kind: event, client: machine): bool {
+    var watched: bool;
+    if (mayWatch) {
+        watched = $;
+    }
+    if (watched) {
+        announce eMessageSelected;
+    }
+    send target, kind, (client = client, watched = watched);
+    return mayWatch && !watched;
+}
+
+fun RecordDelivery(msg: tPayment) {
+    if (msg.watched) {
+        announce eSelectedMessageReceived;
+    }
+}
 
 machine Client1 {
     var gateway: machine;
+    var mayWatch: bool;
 
     start state Init {
-        defer eAck, eLost, eProcessed;
+        entry (watch: bool) { mayWatch = watch; }
         on eConfigure do (input: machine) {
             gateway = input;
-            send gateway, ePay, this;
+            mayWatch = SendPayment(mayWatch, gateway, ePay, this);
             goto AwaitAck;
         }
     }
 
     state AwaitAck {
-        defer eLost, eProcessed;
-        on eAck goto AwaitResult;
+        on eAck do (msg: tPayment) {
+            RecordDelivery(msg);
+            goto AwaitResult;
+        }
     }
 
     state AwaitResult {
-        ignore eAck;
-        on eLost do {
-            send gateway, ePay, this;
+        on eAck do (msg: tPayment) { RecordDelivery(msg); }
+        on eLost do (msg: tPayment) {
+            RecordDelivery(msg);
+            announce eLossDetected, this;
+            mayWatch = SendPayment(mayWatch, gateway, ePay, this);
         }
-        on eProcessed do {
-            send gateway, eThanks;
+        on eProcessed do (msg: tPayment) {
+            RecordDelivery(msg);
+            mayWatch = SendPayment(mayWatch, gateway, eThanks, this);
             goto Done;
         }
     }
 
-    state Done {
-        ignore eAck, eLost, eProcessed;
-    }
+    state Done {}
 }
 
 machine Client2 {
     var gateway: machine;
+    var mayWatch: bool;
 
     start state Init {
-        defer eAck, eLost, eProcessed;
+        entry (watch: bool) { mayWatch = watch; }
         on eConfigure do (input: machine) {
             gateway = input;
-            send gateway, ePay, this;
+            mayWatch = SendPayment(mayWatch, gateway, ePay, this);
             goto AwaitAck;
         }
     }
 
     state AwaitAck {
-        defer eLost, eProcessed;
-        on eAck goto AwaitResult;
+        on eAck do (msg: tPayment) {
+            RecordDelivery(msg);
+            goto AwaitResult;
+        }
     }
 
     state AwaitResult {
-        ignore eAck;
-        on eLost do {
-            send gateway, ePay, this;
+        on eAck do (msg: tPayment) { RecordDelivery(msg); }
+        on eLost do (msg: tPayment) {
+            RecordDelivery(msg);
+            announce eLossDetected, this;
+            mayWatch = SendPayment(mayWatch, gateway, ePay, this);
         }
-        on eProcessed do {
-            send gateway, eThanks;
+        on eProcessed do (msg: tPayment) {
+            RecordDelivery(msg);
+            mayWatch = SendPayment(mayWatch, gateway, eThanks, this);
             goto Done;
         }
     }
 
-    state Done {
-        ignore eAck, eLost, eProcessed;
-    }
+    state Done {}
 }
 
 machine Gateway {
     var broker: machine;
     var thanks: int;
+    var mayWatch: bool;
 
     start state Init {
-        defer ePay, eThanks;
+        entry (watch: bool) { mayWatch = watch; }
         on eConfigure do (input: machine) {
             broker = input;
-            goto AwaitRequest;
+            goto Running;
         }
     }
 
-    state AwaitRequest {
-        defer eThanks;
-        on ePay do (client: machine) {
-            send broker, ePay, client;
-            goto AwaitThanks;
+    // Both clients share this machine's event queue
+    state Running {
+        on ePay do (msg: tPayment) {
+            RecordDelivery(msg);
+            mayWatch = SendPayment(mayWatch, broker, ePay, msg.client);
         }
-    }
-
-    state AwaitThanks {
-        defer ePay;
-        on eThanks do {
+        on eThanks do (msg: tPayment) {
+            RecordDelivery(msg);
             thanks = thanks + 1;
             if (thanks == 2) {
-                send broker, eThanks;
+                mayWatch = SendPayment(mayWatch, broker, eThanks, default(machine));
                 goto Done;
             }
         }
     }
 
-    state Done {
-        ignore ePay, eThanks;
-    }
+    state Done {}
 }
 
 machine Broker {
     var processor: machine;
+    var mayWatch: bool;
 
     start state Init {
-        defer eClientLost, eClientProcessed, ePay, eThanks, eTryAgain;
+        entry (watch: bool) { mayWatch = watch; }
         on eConfigure do (input: machine) {
             processor = input;
-            goto AwaitRequest;
-        }
-    }
-
-    state AwaitRequest {
-        defer eClientLost, eClientProcessed, eTryAgain, eThanks;
-        on ePay do (client: machine) {
-            send processor, ePay, client;
-            send client, eAck;
             goto Running;
         }
     }
 
     state Running {
-        defer ePay;
-        on eClientLost do (client: machine) {
-            send client, eLost;
+        on ePay do (msg: tPayment) {
+            RecordDelivery(msg);
+            mayWatch = SendPayment(mayWatch, processor, ePay, msg.client);
+            mayWatch = SendPayment(mayWatch, msg.client, eAck, msg.client);
         }
-        on eClientProcessed do (client: machine) {
-            send client, eProcessed;
+        on eClientLost do (msg: tPayment) {
+            RecordDelivery(msg);
+            mayWatch = SendPayment(mayWatch, msg.client, eLost, msg.client);
         }
-        on eTryAgain do (client: machine) {
-            send processor, ePay, client;
+        on eClientProcessed do (msg: tPayment) {
+            RecordDelivery(msg);
+            mayWatch = SendPayment(mayWatch, msg.client, eProcessed, msg.client);
         }
-        on eThanks do {
-            send processor, eThanks;
+        on eTryAgain do (msg: tPayment) {
+            RecordDelivery(msg);
+            mayWatch = SendPayment(mayWatch, processor, ePay, msg.client);
+        }
+        on eThanks do (msg: tPayment) {
+            RecordDelivery(msg);
+            mayWatch = SendPayment(mayWatch, processor, eThanks, default(machine));
+            goto Done;
         }
     }
+
+    state Done {}
 }
 
 machine PayProcessor {
     var broker: machine;
+    var mayWatch: bool;
 
     start state Init {
-        defer ePay, eThanks;
+        entry (watch: bool) { mayWatch = watch; }
         on eConfigure do (input: machine) {
             broker = input;
             goto Running;
@@ -159,44 +192,89 @@ machine PayProcessor {
     }
 
     state Running {
-        on ePay do (client: machine) {
+        on ePay do (msg: tPayment) {
             var outcome: int;
+            RecordDelivery(msg);
             outcome = choose(3);
             if (outcome == 0) {
-                send broker, eClientLost, client;
+                mayWatch = SendPayment(mayWatch, broker, eClientLost, msg.client);
             } else if (outcome == 1) {
-                send broker, eTryAgain, client;
+                mayWatch = SendPayment(mayWatch, broker, eTryAgain, msg.client);
             } else {
-                send broker, eClientProcessed, client;
+                mayWatch = SendPayment(mayWatch, broker, eClientProcessed, msg.client);
             }
         }
-        on eThanks goto Done;
+        on eThanks do (msg: tPayment) {
+            RecordDelivery(msg);
+            goto Done;
+        }
     }
 
-    state Done {
-        ignore ePay, eThanks;
-    }
+    state Done {}
 }
 
 machine Main {
-    var c1: machine;
-    var c2: machine;
-    var gateway: machine;
-    var broker: machine;
-    var processor: machine;
-
     start state Init {
         entry {
-            c1 = new Client1();
-            c2 = new Client2();
-            gateway = new Gateway();
-            broker = new Broker();
-            processor = new PayProcessor();
+            var c1: machine;
+            var c2: machine;
+            var gateway: machine;
+            var broker: machine;
+            var processor: machine;
+            var sender: int;
+
+            sender = choose(5);
+            c1 = new Client1(sender == 0);
+            c2 = new Client2(sender == 1);
+            gateway = new Gateway(sender == 2);
+            broker = new Broker(sender == 3);
+            processor = new PayProcessor(sender == 4);
+            announce eFirstClient, c1;
+            send processor, eConfigure, broker;
+            send broker, eConfigure, processor;
+            send gateway, eConfigure, broker;
             send c1, eConfigure, gateway;
             send c2, eConfigure, gateway;
-            send gateway, eConfigure, broker;
-            send broker, eConfigure, processor;
-            send processor, eConfigure, broker;
         }
     }
 }
+
+spec MsgDeliveredProperty observes eMessageSelected, eSelectedMessageReceived {
+    start state Idle {
+        on eMessageSelected goto Waiting;
+    }
+    hot state Waiting {
+        on eSelectedMessageReceived goto Delivered;
+    }
+    cold state Delivered {}
+}
+
+spec LossDetectionProperty observes eFirstClient, eClientLost, eLossDetected {
+    var first: machine;
+
+    start state Init {
+        on eFirstClient do (client: machine) {
+            first = client;
+            goto Ready;
+        }
+    }
+    cold state Ready {
+        ignore eLossDetected;
+        on eClientLost do (msg: tPayment) {
+            if (msg.client == first) {
+                goto AwaitDetection;
+            }
+        }
+    }
+    hot state AwaitDetection {
+        ignore eClientLost;
+        on eLossDetected do (client: machine) {
+            if (client == first) {
+                goto Ready;
+            }
+        }
+    }
+}
+
+test tcAMQP [main = Main]:
+    assert MsgDeliveredProperty, LossDetectionProperty in { Main, Client1, Client2, Gateway, Broker, PayProcessor };

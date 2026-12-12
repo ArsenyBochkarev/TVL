@@ -68,45 +68,55 @@ Links == {e \in Nodes \X Nodes: e[1] # e[2]}
   }
 
   fair process (Gateway_Gateway = "Gateway")
-  variables client_Gateway = "", confirmations_Gateway = 0;
+  variables client_Gateway = "", confirmations_Gateway = 0, preferredClient_Gateway = "Client1";
   {
-  gateway_request_Gateway:
-    with (c \in {"Client1", "Client2"}) {
-      Receive("Gateway", c, <<"", "PayReq">>);
-      client_Gateway := c;
-    };
-  forward_request_Gateway:
-    Send("Gateway", "Broker", <<client_Gateway, "PayReq">>);
-  confirmations_loop_Gateway:
+  gateway_loop_Gateway:
     while (confirmations_Gateway < 2) {
-      with (c \in {"Client1", "Client2"}) {
-        Receive("Gateway", c, <<"", "Thanks">>);
+      either {
+        with (c \in {"Client1", "Client2"}) {
+          await c = preferredClient_Gateway \/ q[<<preferredClient_Gateway, "Gateway">>] = <<>>;
+          Receive("Gateway", c, <<"", "PayReq">>);
+          client_Gateway := c;
+          preferredClient_Gateway := IF preferredClient_Gateway = "Client1" THEN "Client2" ELSE "Client1";
+        };
+      forward_request_Gateway:
+        Send("Gateway", "Broker", <<client_Gateway, "PayReq">>);
+      } or {
+        with (c \in {"Client1", "Client2"}) {
+          await c = preferredClient_Gateway \/ q[<<preferredClient_Gateway, "Gateway">>] = <<>>;
+          Receive("Gateway", c, <<"", "Thanks">>);
+          preferredClient_Gateway := IF preferredClient_Gateway = "Client1" THEN "Client2" ELSE "Client1";
+          confirmations_Gateway := confirmations_Gateway + 1;
+        };
       };
-      confirmations_Gateway := confirmations_Gateway + 1;
     };
   gateway_thanks_Gateway:
     Send("Gateway", "Broker", <<"", "Thanks">>);
   }
 
   fair process (Broker_Broker = "Broker")
-  variables client_Broker = "", kind_Broker = "";
+  variables client_Broker = "", kind_Broker = "", preferredSource_Broker = "Gateway";
   {
-  broker_request_Broker:
-    with (c \in {"Client1", "Client2"}) {
-      Receive("Broker", "Gateway", <<c, "PayReq">>);
-      client_Broker := c;
-    };
-  processor_request_Broker:
-    Send("Broker", "PayProcessor", <<client_Broker, "PayReq">>);
-  broker_ack_Broker:
-    Send("Broker", client_Broker, <<"", "Ack">>);
   broker_loop_Broker:
     while (TRUE) {
       either {
+        with (c \in {"Client1", "Client2"}) {
+          await preferredSource_Broker = "Gateway" \/ q[<<"PayProcessor", "Broker">>] = <<>>;
+          Receive("Broker", "Gateway", <<c, "PayReq">>);
+          client_Broker := c;
+          preferredSource_Broker := IF preferredSource_Broker = "Gateway" THEN "PayProcessor" ELSE "Gateway";
+        };
+      processor_request_Broker:
+        Send("Broker", "PayProcessor", <<client_Broker, "PayReq">>);
+      broker_ack_Broker:
+        Send("Broker", client_Broker, <<"", "Ack">>);
+      } or {
         with (c \in {"Client1", "Client2"}, k \in {"Lost", "Processed", "TryAgain"}) {
+          await preferredSource_Broker = "PayProcessor" \/ q[<<"Gateway", "Broker">>] = <<>>;
           Receive("Broker", "PayProcessor", <<c, k>>);
           client_Broker := c;
           kind_Broker := k;
+          preferredSource_Broker := IF preferredSource_Broker = "Gateway" THEN "PayProcessor" ELSE "Gateway";
         };
       broker_reply_Broker:
         if (kind_Broker = "TryAgain") {
@@ -115,9 +125,11 @@ Links == {e \in Nodes \X Nodes: e[1] # e[2]}
           Send("Broker", client_Broker, <<"", kind_Broker>>);
         };
       } or {
+        await preferredSource_Broker = "Gateway" \/ q[<<"PayProcessor", "Broker">>] = <<>>;
         Receive("Broker", "Gateway", <<"", "Thanks">>);
       processor_thanks_Broker:
         Send("Broker", "PayProcessor", <<"", "Thanks">>);
+        goto Done;
       };
     };
   }
@@ -154,5 +166,9 @@ Links == {e \in Nodes \X Nodes: e[1] # e[2]}
 
 MsgDeliveredProperty ==
   \A e \in Links : ([]<>(q[e] = <<>>)) \/ ([]<>(<<Len(q'[e]) < Len(q[e])>>_q))
+
+LossDetectionProperty ==
+  (pc["PayProcessor"] = "expired_msg_recovery_PayProcessor" /\ client_PayProcessor = "Client1")
+    ~> (pc["Client1"] = "recovery_loss_detected_Client1")
 
 =============================================================================

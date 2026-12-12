@@ -44,56 +44,68 @@ Links == {e \in Nodes \X Nodes: e[1] # e[2]}
   }
 
   fair process (Gateway \in {"Gateway"})
-  variables client = "", confirmations = 0;
+  variables gatewayClient = "", confirmations = 0, preferredClient = "Client1";
   {
-  gateway_request:
-    with (c \in {"Client1", "Client2"}) {
-      Receive(self, c, <<"", "PayReq">>);
-      client := c;
-    };
-  forward_request:
-    Send(self, "Broker", <<client, "PayReq">>);
-  confirmations_loop:
+  gateway_loop:
     while (confirmations < 2) {
-      with (c \in {"Client1", "Client2"}) {
-        Receive(self, c, <<"", "Thanks">>);
+      either {
+        with (c \in {"Client1", "Client2"}) {
+          await c = preferredClient \/ q[<<preferredClient, self>>] = <<>>;
+          Receive(self, c, <<"", "PayReq">>);
+          gatewayClient := c;
+          preferredClient := IF preferredClient = "Client1" THEN "Client2" ELSE "Client1";
+        };
+      forward_request:
+        Send(self, "Broker", <<gatewayClient, "PayReq">>);
+      } or {
+        with (c \in {"Client1", "Client2"}) {
+          await c = preferredClient \/ q[<<preferredClient, self>>] = <<>>;
+          Receive(self, c, <<"", "Thanks">>);
+          preferredClient := IF preferredClient = "Client1" THEN "Client2" ELSE "Client1";
+          confirmations := confirmations + 1;
+        };
       };
-      confirmations := confirmations + 1;
     };
   gateway_thanks:
     Send(self, "Broker", <<"", "Thanks">>);
   }
 
   fair process (Broker \in {"Broker"})
-  variables client = "", kind = "";
+  variables brokerClient = "", kind = "", preferredSource = "Gateway";
   {
-  broker_request:
-    with (c \in {"Client1", "Client2"}) {
-      Receive(self, "Gateway", <<c, "PayReq">>);
-      client := c;
-    };
-  processor_request:
-    Send(self, "PayProcessor", <<client, "PayReq">>);
-  broker_ack:
-    Send(self, client, <<"", "Ack">>);
   broker_loop:
     while (TRUE) {
       either {
+        with (c \in {"Client1", "Client2"}) {
+          await preferredSource = "Gateway" \/ q[<<"PayProcessor", self>>] = <<>>;
+          Receive(self, "Gateway", <<c, "PayReq">>);
+          brokerClient := c;
+          preferredSource := IF preferredSource = "Gateway" THEN "PayProcessor" ELSE "Gateway";
+        };
+      processor_request:
+        Send(self, "PayProcessor", <<brokerClient, "PayReq">>);
+      broker_ack:
+        Send(self, brokerClient, <<"", "Ack">>);
+      } or {
         with (c \in {"Client1", "Client2"}, k \in {"Lost", "Processed", "TryAgain"}) {
+          await preferredSource = "PayProcessor" \/ q[<<"Gateway", self>>] = <<>>;
           Receive(self, "PayProcessor", <<c, k>>);
-          client := c;
+          brokerClient := c;
           kind := k;
+          preferredSource := IF preferredSource = "Gateway" THEN "PayProcessor" ELSE "Gateway";
         };
       broker_reply:
         if (kind = "TryAgain") {
-          Send(self, "PayProcessor", <<client, "PayReq">>);
+          Send(self, "PayProcessor", <<brokerClient, "PayReq">>);
         } else {
-          Send(self, client, <<"", kind>>);
+          Send(self, brokerClient, <<"", kind>>);
         };
       } or {
+        await preferredSource = "Gateway" \/ q[<<"PayProcessor", self>>] = <<>>;
         Receive(self, "Gateway", <<"", "Thanks">>);
       processor_thanks:
         Send(self, "PayProcessor", <<"", "Thanks">>);
+        goto Done;
       };
     };
   }
@@ -129,5 +141,9 @@ Links == {e \in Nodes \X Nodes: e[1] # e[2]}
 
 MsgDeliveredProperty ==
   \A e \in Links : ([]<>(q[e] = <<>>)) \/ ([]<>(<<Len(q'[e]) < Len(q[e])>>_q))
+
+LossDetectionProperty ==
+  (pc["PayProcessor"] = "expired_msg_recovery" /\ client["PayProcessor"] = "Client1")
+    ~> (pc["Client1"] = "recovery_loss_detected")
 
 =============================================================================
