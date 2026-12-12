@@ -2,7 +2,7 @@ package Unit
 
 import Grammar.{TVLLexer, TVLParser}
 import Translator.Frontend.{Mangling, MacroExpansion, FrontendException, FrontendPipeline, TVIRReader}
-import Translator.IR.{IRBranch, IRQueuePop, IRQueuePush}
+import Translator.IR.{IRBranch, IRQueuePop, IRQueuePush, IRSkip}
 import Translator.Target.PlusCal
 import org.antlr.v4.runtime.{CharStreams, CommonTokenStream}
 import org.antlr.v4.runtime.tree.{TerminalNode, Trees}
@@ -110,6 +110,21 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(error.getMessage.contains("line 2:13: message count exceeds 2147483647"), error.getMessage)
   }
 
+  test("empty destination ranges produce one skip and zero-count sends produce one skip per destination") {
+    val receivers = (1 to 3).map(i => s"actor ${actor("R", i)} {}").mkString(" ")
+    assertExpansion(
+      """module Counts
+        |actors [i in 1..1] S {
+        |    one: send 0 M to R[1]
+        |    many: send 0 M to R[1..3]
+        |    counted: send 3 M to R[2..1]
+        |    empty: send 0 M to R[2..1]
+        |}
+        |actors [j in 1..3] R {}
+        |""".stripMargin,
+      s"module Counts actor ${actor("S", 1)} { one: skip; many: skip; skip; skip; counted: skip; empty: skip } $receivers")
+  }
+
   test("specialization suppresses an out-of-range reference in the replaced body") {
     val r1 = actor("R", 1)
     val r2 = actor("R", 2)
@@ -145,8 +160,6 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       """module Ranges
         |actors [i in 2..2] A {
         |    first: send 2 T[i] to R[3..4]
-        |    send 0 Empty to R[3..4]
-        |    send 0 Empty to R[5..4]
         |    receive alts {
         |        T[j in 1..2] from R[k in 3..4] => { seen: send T[j] to R[k] }
         |        U[j] from R[j in 3..4] => { skip }
@@ -163,7 +176,6 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
          |    send $t2 to $r3
          |    send $t2 to $r4
          |    send $t2 to $r4
-         |    skip; skip
          |    receive alts {
          |        $t1 from $r3 => { ${label("seen", 1, 3)}: send $t1 to $r3 }
          |        $t1 from $r4 => { ${label("seen", 1, 4)}: send $t1 to $r4 }
@@ -292,28 +304,28 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(message.contains("please duplicate the branch"), message)
   }
 
-  test("a ranged send labels its first send or shares the following instruction's labels when empty") {
+  test("a ranged send labels its first send or its skip when the range is empty") {
     val source =
       """module Fanout
         |actors [i in 1..2] A {
         |    first: send M to A[3-i..i]
         |    done: ready: receive M from A[2]
-        |    send M to A[2..1]
+        |    last: send M to A[2..1]
         |}
         |""".stripMargin
     val a1 = actor("A", 1)
     val a2 = actor("A", 2)
     assertExpansion(source,
       s"""module Fanout
-         |actor $a1 { first: done: ready: receive M from $a2 }
-         |actor $a2 { first: send M to $a1 send M to $a2 done: ready: receive M from $a2 }
+         |actor $a1 { first: skip; done: ready: receive M from $a2; last: skip }
+         |actor $a2 { first: send M to $a1; send M to $a2; done: ready: receive M from $a2; last: skip }
          |""".stripMargin)
 
     val result = compile(source + """specs { ltl P: "F A[1].first"; }""")
     assert(result.userSpecs.exists(_.formula == s"F $a1.first"))
-    val first = result.labels(a1)("first")
-    assert(result.labels(a1) == Map("first" -> first, "done" -> first, "ready" -> first))
-    assert(result.ir(a1).size == 2 && result.ir(a1)(first).isInstanceOf[IRQueuePop])
+    val first = result.ir(a1)(result.labels(a1)("first")).asInstanceOf[IRSkip]
+    assert(first.next == result.labels(a1)("done"))
+    assert(result.ir(a1)(result.labels(a1)("last")).isInstanceOf[IRSkip])
     val sent = result.ir(a2)(result.labels(a2)("first")).asInstanceOf[IRQueuePush]
     assert(sent.queueName == s"Q[$a1][$a2]")
     assert(result.labels(a2)("done") == result.labels(a2)("ready"))
@@ -534,7 +546,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(compile(source.replace("A[j in", "A[k in")).ir.keySet == Set(actor("A", 1)))
   }
 
-  test("a dangling label identifies its source position, receive alternative and family member") {
+  test("a labeled send at the end of a copied branch points to the generated skip or send") {
     val source =
       """module Copies
         |actors [i in 1..1] A {
@@ -546,9 +558,11 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
         |    }
         |}
         |""".stripMargin
-    val message = intercept[FrontendException](compile(source)).getMessage
-    assert(message.contains("line 5:13: label 'seen[0]'"), message)
-    assert(message.contains("in the same block (in actor A[1])"), message)
+    val result = compile(source)
+    val a = actor("A", 1)
+    val empty = result.ir(a)(result.labels(a)(label("seen", 0))).asInstanceOf[IRSkip]
+    val sent = result.ir(a)(result.labels(a)(label("seen", 1))).asInstanceOf[IRQueuePush]
+    assert(empty.lineNumber == 5 && sent.lineNumber == 5)
   }
 
   private val invalid = Seq(
@@ -577,8 +591,6 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     "consecutive labels at the end of an actor" -> "actor A { skip first: last: }",
     "a trailing loop-body label followed by an outer statement" -> "actor A { repeat 2 { skip done: } skip }",
     "a trailing label followed by a statement in a sibling branch" -> "actor A { choose { done: } or { skip } }",
-    "a final labeled send whose range is empty only in the second family member" ->
-      "actors [i in 1..2] A { done: send M to A[i..1] }",
     "all ordinary alternatives disappear" ->
       "actors [i in 1..1] A { receive alts { T[j in 2..1] from A[1] => {} otherwise => {} } }",
     "empty receive" -> "actor A { receive alts {} }",

@@ -269,6 +269,7 @@ object MacroExpansion {
       lazy val repetitions = Option(count).fold(1) { n =>
         n.getText.toIntOption.getOrElse(fail(n.getSymbol, s"message count exceeds ${Int.MaxValue}"))
       }
+      if !peers.hasNext then emitAs(keyword, TVLParser.SKIP_RULE, "skip")
       peers.foreach { name =>
         if repetitions == 0 then emitAs(keyword, TVLParser.SKIP_RULE, "skip")
         else for _ <- 0 until repetitions do

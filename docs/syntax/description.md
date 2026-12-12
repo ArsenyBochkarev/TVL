@@ -80,7 +80,7 @@ send 3 Msg to Receiver; // Sends 'Msg' 3 times sequentially
 
 In the common body of an actor family, `send Msg to R[lo..hi]` visits each recipient in ascending order, including both endpoints. For example, `send 2 Echo to R[1..3]` expands to two sends to `R[1]`, then two to `R[2]`, then two to `R[3]`. With a count of zero, each recipient contributes one `skip`. Every recipient must exist. A label before the send refers to the first expanded statement.
 
-If `lo > hi`, the range is empty and the send contributes no statements for that family member. Any labels before it refer to the next statement in the same block. If the empty send ends the block, it is valid only when there are no labels waiting for a statement.
+If `lo > hi`, the send expands to exactly one `skip`, including when the count is zero. Any labels on the send refer to this `skip`, even at the end of a block.
 
 ### `receive`
 Blocks the actor's execution until the specified message is at the head of the queue from the specified actor. A receive with a positive count is a macro that expands before IR generation into that many consecutive `receive` statements. Each receive waits independently for the next matching message. A count of zero expands to one `skip`. A label before the receive refers to the first expanded statement.
