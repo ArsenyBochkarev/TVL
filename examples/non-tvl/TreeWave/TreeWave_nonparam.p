@@ -1,28 +1,37 @@
-event eToken: machine;
+// A final send ends its actor in the same step that queues the token
+type tToken = (sender: machine, finalSend: bool);
+event eToken: tToken;
+event eTokenReceived: bool;
 
 machine A {
     start state Waiting {
         entry (parent: machine) {
-            send parent, eToken, this;
+            send parent, eToken, (sender = this, finalSend = false);
         }
-        on eToken goto Done;
+        on eToken do {
+            announce eTokenReceived, true;
+            goto Done;
+        }
     }
 
     state Done {
-        ignore eToken;
+        defer eToken;
     }
 }
 
 machine C {
     start state Waiting {
         entry (parent: machine) {
-            send parent, eToken, this;
+            send parent, eToken, (sender = this, finalSend = false);
         }
-        on eToken goto Done;
+        on eToken do {
+            announce eTokenReceived, true;
+            goto Done;
+        }
     }
 
     state Done {
-        ignore eToken;
+        defer eToken;
     }
 }
 
@@ -30,20 +39,21 @@ machine B {
     var first: machine;
     var received: int;
     start state Waiting {
-        on eToken do (sender: machine) {
+        on eToken do (token: tToken) {
+            announce eTokenReceived, false;
             received = received + 1;
             if (received == 1) {
-                first = sender;
+                first = token.sender;
             } else {
-                send first, eToken, this;
-                send sender, eToken, this;
+                send first, eToken, (sender = this, finalSend = false);
+                send token.sender, eToken, (sender = this, finalSend = true);
                 goto Done;
             }
         }
     }
 
     state Done {
-        ignore eToken;
+        defer eToken;
     }
 }
 
@@ -57,3 +67,63 @@ machine Main {
         }
     }
 }
+
+spec FinishingProperty observes eToken, eTokenReceived {
+    var finished: int;
+
+    start hot state Running {
+        on eToken do (token: tToken) {
+            if (token.finalSend) { RecordEnd(); }
+        }
+        on eTokenReceived do (finalReceive: bool) {
+            if (finalReceive) { RecordEnd(); }
+        }
+    }
+
+    fun RecordEnd() {
+        finished = finished + 1;
+        if (finished == 3) { goto Done; }
+    }
+
+    cold state Done {}
+}
+
+// The wave sends at most one token per directed edge, so every copy is
+// eventually received exactly when the number outstanding eventually returns to zero
+spec MsgDeliveredProperty observes eToken, eTokenReceived {
+    var pending: int;
+
+    start cold state Empty {
+        on eToken do {
+            pending = 1;
+            goto InTransit;
+        }
+    }
+
+    hot state InTransit {
+        on eToken do { pending = pending + 1; }
+        on eTokenReceived do {
+            pending = pending - 1;
+            if (pending == 0) { goto Empty; }
+        }
+    }
+}
+
+spec ValidityProperty observes eToken, eTokenReceived {
+    var pending: int;
+    var finished: int;
+
+    start state Checking {
+        on eToken do (token: tToken) { RecordStep(1, token.finalSend); }
+        on eTokenReceived do (finalReceive: bool) { RecordStep(-1, finalReceive); }
+    }
+
+    fun RecordStep(change: int, actorEnds: bool) {
+        pending = pending + change;
+        if (actorEnds) { finished = finished + 1; }
+        assert finished < 3 || pending == 0, "Tokens remain queued at termination";
+    }
+}
+
+test tcTreeWave [main = Main]:
+    assert FinishingProperty, MsgDeliveredProperty, ValidityProperty in { A, C, B, Main };

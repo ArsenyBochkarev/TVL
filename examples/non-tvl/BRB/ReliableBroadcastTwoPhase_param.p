@@ -2,6 +2,8 @@ event eConfigure: seq[machine];
 event eInit;
 event eEcho;
 event eVote;
+event eSenderEnded;
+event eReceiverEnded;
 
 machine Initiator {
     var peers: seq[machine];
@@ -55,6 +57,7 @@ machine Initiator {
     }
 
     state Done {
+        entry { announce eSenderEnded; }
         ignore eInit, eEcho, eVote;
     }
 
@@ -125,6 +128,7 @@ machine Receiver {
     }
 
     state Done {
+        entry { announce eReceiverEnded; }
         ignore eInit, eEcho, eVote;
     }
 
@@ -156,10 +160,38 @@ machine Main {
             peers += (sizeof(peers), n2);
             peers += (sizeof(peers), n3);
             peers += (sizeof(peers), n4);
-            send n1, eConfigure, peers;
             send n2, eConfigure, peers;
             send n3, eConfigure, peers;
             send n4, eConfigure, peers;
+            send n1, eConfigure, peers;
         }
     }
 }
+
+spec Agreement observes eSenderEnded, eReceiverEnded {
+    var receiversEnded: int;
+
+    start state WaitingForSender {
+        on eSenderEnded goto WaitingForReceivers;
+        on eReceiverEnded do CountReceiver;
+    }
+
+    hot state WaitingForReceivers {
+        on eReceiverEnded do CountReceiver;
+    }
+
+    cold state AllReceiversEnded {
+        ignore eSenderEnded;
+    }
+
+    fun CountReceiver() {
+        receiversEnded = receiversEnded + 1;
+        if (receiversEnded == 3) {
+            goto AllReceiversEnded;
+        }
+    }
+}
+
+module Nodes = { Main, Initiator, Receiver };
+
+test tcAgreement [main = Main]: assert Agreement in Nodes;

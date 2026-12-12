@@ -1,12 +1,14 @@
 type tConfig = (neighbors: seq[machine], initiator: bool);
 event eConfigure: tConfig;
-event eToken: machine;
+// A final send ends its actor in the same step that queues the token
+type tToken = (sender: machine, finalSend: bool);
+event eToken: tToken;
+event eTokenReceived;
+event eDecided;
 
 machine Participant {
     var remaining: seq[machine];
-    var pending: set[machine];
     var parent: machine;
-    var awaited: machine;
     var initiator: bool;
 
     start state Init {
@@ -22,9 +24,10 @@ machine Participant {
     }
 
     state AwaitParent {
-        on eToken do (sender: machine) {
+        on eToken do (token: tToken) {
             var i: int;
-            parent = sender;
+            announce eTokenReceived;
+            parent = token.sender;
             while (i < sizeof(remaining)) {
                 if (remaining[i] == parent) {
                     remaining -= i;
@@ -37,38 +40,34 @@ machine Participant {
     }
 
     state AwaitReturn {
-        on eToken do (sender: machine) {
-            pending += (sender);
-            if (awaited in pending) {
-                pending -= (awaited);
-                goto Selecting;
-            }
+        on eToken do {
+            announce eTokenReceived;
+            goto Selecting;
         }
     }
 
     state Selecting {
         entry {
             var chosen: int;
+            var target: machine;
             if (sizeof(remaining) == 0) {
-                if (!initiator) {
-                    send parent, eToken, this;
+                if (initiator) {
+                    announce eDecided;
+                } else {
+                    send parent, eToken, (sender = this, finalSend = true);
                 }
                 goto Done;
             }
             chosen = choose(sizeof(remaining));
-            awaited = remaining[chosen];
+            target = remaining[chosen];
             remaining -= chosen;
-            send awaited, eToken, this;
-            if (awaited in pending) {
-                pending -= (awaited);
-                goto Selecting;
-            }
+            send target, eToken, (sender = this, finalSend = false);
             goto AwaitReturn;
         }
     }
 
     state Done {
-        ignore eToken;
+        defer eToken;
     }
 }
 
@@ -106,3 +105,75 @@ machine Main {
         }
     }
 }
+
+spec FinishingProperty observes eToken, eDecided {
+    var finished: int;
+
+    start hot state Running {
+        on eToken do (token: tToken) {
+            if (token.finalSend) { RecordEnd(); }
+        }
+        on eDecided do { RecordEnd(); }
+    }
+
+    fun RecordEnd() {
+        finished = finished + 1;
+        if (finished == 4) { goto Done; }
+    }
+
+    cold state Done {}
+}
+
+// The traversal sends at most one token per directed edge, so every copy is
+// eventually received exactly when the number outstanding eventually returns to zero
+spec MsgDeliveredProperty observes eToken, eTokenReceived {
+    var pending: int;
+
+    start cold state Empty {
+        on eToken do {
+            pending = 1;
+            goto InTransit;
+        }
+    }
+
+    hot state InTransit {
+        on eToken do { pending = pending + 1; }
+        on eTokenReceived do {
+            pending = pending - 1;
+            if (pending == 0) { goto Empty; }
+        }
+    }
+}
+
+spec ValidityProperty observes eToken, eTokenReceived, eDecided {
+    var pending: int;
+    var finished: int;
+
+    start state Checking {
+        on eToken do (token: tToken) { RecordStep(1, token.finalSend); }
+        on eTokenReceived do { RecordStep(-1, false); }
+        on eDecided do { RecordStep(0, true); }
+    }
+
+    fun RecordStep(change: int, actorEnds: bool) {
+        pending = pending + change;
+        if (actorEnds) { finished = finished + 1; }
+        assert finished < 4 || pending == 0, "Tokens remain queued at termination";
+    }
+}
+
+spec Correctness observes eToken, eDecided {
+    var finishedPeers: set[machine];
+
+    start state Checking {
+        on eToken do (token: tToken) {
+            if (token.finalSend) { finishedPeers += (token.sender); }
+        }
+        on eDecided do {
+            assert sizeof(finishedPeers) == 3, "The initiator ended before all peers";
+        }
+    }
+}
+
+test tcTarryTraversal [main = Main]:
+    assert FinishingProperty, MsgDeliveredProperty, ValidityProperty, Correctness in { Participant, Main };

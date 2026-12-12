@@ -1,6 +1,9 @@
 event eConfigure: seq[machine];
 event eInit;
 event eEcho;
+event eSnt;
+event eNoInit;
+event eNodeEnded;
 
 machine Initiator {
     var peers: seq[machine];
@@ -13,9 +16,12 @@ machine Initiator {
             peers = input;
             threshold = 2;
             if (choose()) {
+                announce eSnt;
                 Broadcast(eInit);
                 Broadcast(eEcho);
                 threshold = 4;
+            } else {
+                announce eNoInit;
             }
             goto Waiting;
         }
@@ -32,6 +38,7 @@ machine Initiator {
     }
 
     state Done {
+        entry { announce eNodeEnded; }
         ignore eInit, eEcho;
     }
 
@@ -79,6 +86,7 @@ machine Receiver {
     }
 
     state Done {
+        entry { announce eNodeEnded; }
         ignore eInit, eEcho;
     }
 
@@ -125,10 +133,80 @@ machine Main {
             peers += (sizeof(peers), n2);
             peers += (sizeof(peers), n3);
             peers += (sizeof(peers), n4);
-            send n1, eConfigure, peers;
             send n2, eConfigure, peers;
             send n3, eConfigure, peers;
             send n4, eConfigure, peers;
+            send n1, eConfigure, peers;
         }
     }
 }
+
+spec Relay observes eNodeEnded {
+    var ended: int;
+
+    start state NoneEnded {
+        on eNodeEnded do {
+            ended = 1;
+            goto WaitingForAll;
+        }
+    }
+
+    hot state WaitingForAll {
+        on eNodeEnded do {
+            ended = ended + 1;
+            if (ended == 4) {
+                goto AllEnded;
+            }
+        }
+    }
+
+    cold state AllEnded {}
+}
+
+spec Correctness observes eSnt, eNodeEnded {
+    var ended: int;
+
+    start state WaitingForSnt {
+        on eSnt goto WaitingForAll;
+        on eNodeEnded do CountEnd;
+    }
+
+    hot state WaitingForAll {
+        on eNodeEnded do CountEnd;
+    }
+
+    cold state AllEnded {
+        ignore eSnt;
+    }
+
+    fun CountEnd() {
+        ended = ended + 1;
+        if (ended == 4) {
+            goto AllEnded;
+        }
+    }
+}
+
+spec Unforgeability observes eNoInit, eNodeEnded {
+    var noInit: bool;
+    var anyEnded: bool;
+
+    start state Watching {
+        on eNoInit do {
+            noInit = true;
+            assert !anyEnded, "A node had already ended when the sender reached n_init";
+        }
+        on eNodeEnded do {
+            anyEnded = true;
+            assert !noInit, "A node ended after the sender reached n_init";
+        }
+    }
+}
+
+module Nodes = { Main, Initiator, Receiver };
+
+test tcRelay [main = Main]: assert Relay in Nodes;
+
+test tcCorrectness [main = Main]: assert Correctness in Nodes;
+
+test tcUnforgeability [main = Main]: assert Unforgeability in Nodes;

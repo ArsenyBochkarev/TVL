@@ -5,6 +5,19 @@ event eOne: int;
 event eTwo: int;
 event eWin: int;
 
+type tLabelPosition = (rank: int, entered: bool);
+event eContinue;
+event eMe: tLabelPosition;
+event eActorEnd: int;
+
+// Keep the TVL label observable while other participants can take a step
+fun VisitMe(node: machine, rank: int) {
+    announce eMe, (rank = rank, entered = true);
+    send node, eContinue;
+    receive { case eContinue: {} }
+    announce eMe, (rank = rank, entered = false);
+}
+
 machine Participant {
     var next: machine;
     var first: int;
@@ -69,12 +82,14 @@ machine Participant {
             send next, eTwo, candidate;
         }
         on eWin do (winner: int) {
+            if (winner == rank) { VisitMe(this, rank); }
             send next, eWin, winner;
             goto Done;
         }
     }
 
     state Done {
+        entry { announce eActorEnd, rank; }
         ignore eOne, eTwo, eWin;
     }
 }
@@ -98,3 +113,51 @@ machine Main {
         }
     }
 }
+
+spec SingleLeader observes eMe {
+    var atMe: bool;
+
+    start state Watching {
+        on eMe do (p: tLabelPosition) {
+            if (p.entered) {
+                assert !atMe, "Two participants are at me simultaneously";
+            }
+            atMe = p.entered;
+        }
+    }
+}
+
+spec LeaderElected observes eMe {
+    start hot state Electing {
+        on eMe do (p: tLabelPosition) {
+            if (p.entered) { goto Elected; }
+        }
+    }
+    cold state Elected { ignore eMe; }
+}
+
+spec MaxIdIsLeader observes eMe {
+    start hot state Electing {
+        on eMe do (p: tLabelPosition) {
+            if (p.entered && p.rank == 4) { goto Elected; }
+        }
+    }
+    cold state Elected { ignore eMe; }
+}
+
+spec ProtocolFinishes observes eActorEnd {
+    var ended: set[int];
+
+    fun Finish(rank: int) {
+        ended += (rank);
+        if (sizeof(ended) == 4) { goto Finished; }
+    }
+
+    start hot state Waiting {
+        on eActorEnd do Finish;
+    }
+    cold state Finished { ignore eActorEnd; }
+}
+
+test tcRingDKR [main = Main]:
+    assert SingleLeader, LeaderElected, MaxIdIsLeader, ProtocolFinishes in { Main, Participant };

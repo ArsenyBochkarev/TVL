@@ -4,6 +4,20 @@ event eConfigure: tConfig;
 event eClaim: int;
 event eStop;
 
+type tLabelPosition = (rank: int, entered: bool);
+event eContinue;
+event eMe: tLabelPosition;
+event eSnt: tLabelPosition;
+event eActorEnd: int;
+
+// Keep the TVL label observable while other participants can take a step
+fun VisitLabel(node: machine, label: event, rank: int) {
+    announce label, (rank = rank, entered = true);
+    send node, eContinue;
+    receive { case eContinue: {} }
+    announce label, (rank = rank, entered = false);
+}
+
 machine Participant {
     var next: machine;
     var active: bool;
@@ -16,6 +30,7 @@ machine Participant {
             rank = input.rank;
             active = choose();
             if (active) {
+                VisitLabel(this, eSnt, rank);
                 send next, eClaim, rank;
             }
             goto Running;
@@ -26,6 +41,7 @@ machine Participant {
         on eClaim do (candidate: int) {
 
             if (candidate == rank) {
+                if (active) { VisitLabel(this, eMe, rank); }
                 send next, eStop;
                 goto AwaitStop;
             }
@@ -45,6 +61,7 @@ machine Participant {
     }
 
     state Done {
+        entry { announce eActorEnd, rank; }
         ignore eClaim, eStop;
     }
 }
@@ -68,3 +85,87 @@ machine Main {
         }
     }
 }
+
+spec SingleLeader observes eMe {
+    var atMe: bool;
+
+    start state Watching {
+        on eMe do (p: tLabelPosition) {
+            if (p.entered) {
+                assert !atMe, "Two participants are at me simultaneously";
+            }
+            atMe = p.entered;
+        }
+    }
+}
+
+spec LeaderElected observes eSnt, eMe {
+    var senders: int;
+    var leaders: int;
+
+    fun UpdateSenders(p: tLabelPosition) {
+        if (p.entered) {
+            senders = senders + 1;
+            if (leaders == 0) { goto Electing; }
+        } else {
+            senders = senders - 1;
+        }
+    }
+
+    fun UpdateLeaders(p: tLabelPosition) {
+        if (p.entered) {
+            leaders = leaders + 1;
+            goto Ready;
+        }
+        leaders = leaders - 1;
+        if (leaders == 0 && senders > 0) { goto Electing; }
+    }
+
+    start cold state Ready {
+        on eSnt do UpdateSenders;
+        on eMe do UpdateLeaders;
+    }
+    hot state Electing {
+        on eSnt do UpdateSenders;
+        on eMe do UpdateLeaders;
+    }
+}
+
+spec MaxIdWins observes eSnt, eMe {
+    start cold state Ready {
+        ignore eMe;
+        on eSnt do (p: tLabelPosition) {
+            if (p.entered && p.rank == 4) { goto Electing; }
+        }
+    }
+    hot state Electing {
+        ignore eSnt;
+        on eMe do (p: tLabelPosition) {
+            if (p.entered && p.rank == 4) { goto Ready; }
+        }
+    }
+}
+
+spec ProtocolFinishes observes eSnt, eActorEnd {
+    var ended: set[int];
+
+    fun Finish(rank: int) {
+        ended += (rank);
+        if (sizeof(ended) == 4) { goto Finished; }
+    }
+
+    start cold state Ready {
+        on eActorEnd do Finish;
+        on eSnt do (p: tLabelPosition) {
+            if (p.entered) { goto Waiting; }
+        }
+    }
+    hot state Waiting {
+        ignore eSnt;
+        on eActorEnd do Finish;
+    }
+    cold state Finished { ignore eSnt, eActorEnd; }
+}
+
+test tcRingLCR [main = Main]:
+    assert SingleLeader, LeaderElected, MaxIdWins, ProtocolFinishes in { Main, Participant };
