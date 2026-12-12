@@ -33,6 +33,12 @@ reactiveclass Client extends DeliveryEndpoint (20) {
     }
 
     Client(int clientId) {
+        markedSends = 0;
+        markedReceives = 0;
+        id = 0;
+        ready = false;
+        finished = false;
+        lossDetected = false;
         self.start(clientId);
     }
 
@@ -77,6 +83,8 @@ reactiveclass Gateway extends DeliveryEndpoint (20) {
     }
 
     Gateway() {
+        markedSends = 0;
+        markedReceives = 0;
         acknowledgements = 0;
     }
 
@@ -103,6 +111,8 @@ reactiveclass Broker extends DeliveryEndpoint (20) {
         PayProcessor processor;
     }
     Broker() {
+        markedSends = 0;
+        markedReceives = 0;
     }
 
     msgsrv pay(int client, boolean marked) {
@@ -154,6 +164,9 @@ reactiveclass PayProcessor extends DeliveryEndpoint (20) {
     }
 
     PayProcessor() {
+        markedSends = 0;
+        markedReceives = 0;
+        firstLossReported = false;
         finished = false;
     }
 
