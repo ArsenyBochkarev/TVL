@@ -56,14 +56,18 @@ object MacroExpansion {
   private case class Bounds(lo: BigInt, hi: BigInt) {
     def contains(i: BigInt): Boolean = lo <= i && i <= hi
     def values: Iterator[BigInt] = Iterator.iterate(lo)(_ + 1).takeWhile(_ <= hi)
-    def requireNonnegative(origin: Token): Unit =
-      if lo < 0 || hi < 0 then fail(origin, s"range $this requires nonnegative bounds")
     override def toString: String = s"$lo..$hi"
+  }
+
+  private def evaluateBounds(lo: Index_exprContext, hi: Index_exprContext, bindings: Map[String, BigInt] = Map.empty): Bounds = {
+    val bounds = Bounds(evaluate(lo, bindings), evaluate(hi, bindings))
+    if bounds.lo < 0 || bounds.hi < 0 then fail(lo.getStart, s"range $bounds requires nonnegative bounds")
+    bounds
   }
 
   private case class Family(name: String, binder: String, bounds: Bounds, cyclic: Boolean)
   private case class Scope(actor: String = "", family: Option[Family] = None,
-                           bindings: Map[String, BigInt] = Map.empty, copies: List[BigInt] = Nil)
+                           bindings: Map[String, BigInt] = Map.empty, branchPath: List[BigInt] = Nil)
   private case class Binding(name: String, bounds: Bounds)
 
   private class Expansion(tree: ProgramContext, tokens: CommonTokenStream) {
@@ -86,9 +90,8 @@ object MacroExpansion {
         reserve(name, ref.getStart)
         if ref.index_slot() != null then fail(ref.getStart, "an actor declaration requires a plain name")
         Option(d.family_range()).foreach { r =>
-          val bounds = Bounds(evaluate(r.index_expr(0)), evaluate(r.index_expr(1)))
+          val bounds = evaluateBounds(r.index_expr(0), r.index_expr(1))
           val cyclic = r.CYCLIC() != null
-          if !cyclic then bounds.requireNonnegative(r.getStart)
           if bounds.lo > bounds.hi then fail(r.getStart, s"empty index range $bounds for family $name")
           families(name) = Family(name, r.name().getText, bounds, cyclic)
         }
@@ -193,17 +196,21 @@ object MacroExpansion {
     }
 
     private def message(ref: Msg_nameContext, scope: Scope): String =
-      if ref.index_slot() == null then Mangling.literal(ref.name().getText)
-      else Mangling.message(ref.name().getText, scalar(ref.index_slot(), scope))
+      val name = ref.name().getText
+      val slot = ref.index_slot()
+      if slot == null then Mangling.literal(name)
+      else
+        val index = scalar(slot, scope)
+        if index < 0 then fail(slot.getStart, s"message $name[$index] requires a nonnegative index")
+        Mangling.message(name, index)
 
     private def range(slot: Index_slotContext, scope: Scope): Bounds = {
       if scope.family.isEmpty then fail(slot.getStart, "index ranges are available only in a family body")
       if slot.index_expr().size() != 2 then fail(slot.getStart, "expected an inclusive index range lo..hi")
-      Bounds(evaluate(slot.index_expr(0), scope.bindings), evaluate(slot.index_expr(1), scope.bindings))
+      evaluateBounds(slot.index_expr(0), slot.index_expr(1), scope.bindings)
     }
 
     private def checkRange(f: Family, bounds: Bounds, origin: Token): Unit =
-      if !f.cyclic then bounds.requireNonnegative(origin)
       if bounds.lo <= bounds.hi then
         checkIndex(f, bounds.lo, origin)
         checkIndex(f, bounds.hi, origin)
@@ -262,11 +269,10 @@ object MacroExpansion {
 
     private def emitLabel(label: Label_defContext, scope: Scope): Unit = {
       val base = label.getStart.getText
-      val name = Mangling.label(base, scope.copies)
-      if !labels(scope.actor).add(base -> scope.copies) then
+      val name = Mangling.label(base, scope.branchPath)
+      if !labels(scope.actor).add(base -> scope.branchPath) then
         val qualified = s"${Mangling.display(scope.actor)}.${Mangling.display(name)}"
-        val hint = if scope.copies.nonEmpty then ", please duplicate the branch" else ""
-        fail(label.getStart, s"ambiguous label $qualified$hint")
+        fail(label.getStart, s"ambiguous label $qualified")
       emitName(label.getStart, name)
       emit(label.getStop)
     }
@@ -304,23 +310,19 @@ object MacroExpansion {
     private def branchBinding(slot: Index_slotContext, scope: Scope): Option[Binding] =
       Option.when(ranged(slot))(Binding(slot.binder.getText, range(slot, scope)))
 
-    private def emitCase(header: Receive_headerContext, body: BlockContext, outer: Scope): Boolean = {
+    private def emitCase(header: Receive_headerContext, outer: Scope)(emitBody: (Scope, Boolean) => Unit): Unit = {
       val msg = header.msg_name()
       val src = header.actor_name()
       val msgBinding = branchBinding(msg.index_slot(), outer)
       val srcBinding = branchBinding(src.index_slot(), outer)
-      msgBinding.foreach(_.bounds.requireNonnegative(msg.getStart))
       srcBinding.foreach(b => checkRange(family(src), b.bounds, src.getStart))
       val bindings = msgBinding.toList ++ srcBinding.toList
 
-      def enumerate(rest: List[Binding], scope: Scope): Boolean = rest match {
+      def enumerate(rest: List[Binding], scope: Scope): Unit = rest match {
         case b :: tail =>
-          var any = false
           b.bounds.values.foreach { index =>
-            val nested = scope.copy(bindings = scope.bindings.updated(b.name, index), copies = scope.copies :+ index)
-            if enumerate(tail, nested) then any = true
+            enumerate(tail, scope.copy(bindings = scope.bindings.updated(b.name, index)))
           }
-          any
         case Nil =>
           val token = msgBinding.map(b => Mangling.message(msg.name().getText, scope.bindings(b.name)))
             .getOrElse(message(msg, scope))
@@ -330,10 +332,9 @@ object MacroExpansion {
           emit(header.FROM().getSymbol)
           emitName(src.getStart, sender)
           emit(header.arrow)
-          visit(body, scope)
-          true
+          emitBody(scope, bindings.nonEmpty)
       }
-      bindings.forall(b => b.bounds.lo <= b.bounds.hi) && enumerate(bindings, outer)
+      if bindings.forall(b => b.bounds.lo <= b.bounds.hi) then enumerate(bindings, outer)
     }
 
     private def emitAlts(alts: Receive_alts_stmtContext, scope: Scope): Unit = {
@@ -341,16 +342,20 @@ object MacroExpansion {
       emit(alts.RECEIVE().getSymbol)
       emit(alts.ALTS().getSymbol)
       emit(alts.getChild(2).asInstanceOf[TerminalNode].getSymbol)
-      var any = false
+      var branchNumber = 0
       cases.foreach { group =>
         val headers = group.receive_header().asScala
-        headers.zipWithIndex.foreach { (header, index) =>
-          val headerScope =
-            if headers.size == 1 then scope else scope.copy(copies = scope.copies :+ BigInt(index + 1))
-          if emitCase(header, group.block(), headerScope) then any = true
+        headers.foreach { header =>
+          emitCase(header, scope) { (branch, hasRange) =>
+            branchNumber += 1
+            val bodyScope = if headers.size > 1 || hasRange then
+              branch.copy(branchPath = scope.branchPath :+ BigInt(branchNumber))
+            else branch
+            visit(group.block(), bodyScope)
+          }
         }
       }
-      if !any then fail(alts.getStart, "receive alts must have at least one ordinary alternative after expansion")
+      if branchNumber == 0 then fail(alts.getStart, "receive alts must have at least one ordinary alternative after expansion")
       Option(alts.otherwise_case()).foreach(visit(_, scope))
       emit(alts.getStop)
     }

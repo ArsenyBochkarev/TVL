@@ -136,27 +136,30 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       s"module Line actor $r1 { send Next to $r2 } actor $r2 { receive Next from $r1 }")
   }
 
-  test("integer index evaluation supports signed bounds, precedence, truncation and grouping") {
-    val explicit = Seq(-1, 0, 1).map { i =>
-      val next = if i == 1 then -1 else i + 1
-      s"actor ${actor("A", i)} { send ${msg("T", i * 2 - 3)} to ${actor("A", next)} }"
+  test("integer indices support signed operands, precedence, truncation and grouping") {
+    val explicit = (0 to 2).map { i =>
+      val next = (i + 1) % 3
+      s"actor ${actor("A", i)} { send ${msg("T", i * 2 + 1)} to ${actor("A", next)} }"
     }
     assertExpansion(
       """module Math
-        |actors [i in -1..+1 cyclic] A {
-        |    send T[-(7 / 3) + (-7 % 3) + i * 2] to A[(i+2)-1]
+        |actors [i in 0..+2 cyclic] A {
+        |    send T[-(7 / 3) + (-7 % 3) + (i+2) * 2] to A[(i+2)-1]
         |}""".stripMargin,
       "module Math " + explicit.mkString(" "))
   }
 
-  test("negative bounds are rejected in non-cyclic actor ranges and message ranges") {
+  test("negative bounds are rejected in all actor and message ranges, including empty ranges") {
     val cases = Seq(
-      "actors [i in -1..1] A {}",
-      "actors [i in 0..1-2] A {}",
-      "actors [i in 0..1] A { send M to A[0..i-1] }",
-      "actors [i in 0..1] A { receive alts { M from A[j in -1..0] => {} } }",
-      "actors [i in 0..1] A { receive alts { M[j in 0..i-1] from A[i] => {} N from A[i] => {} } }")
-    cases.foreach { declaration =>
+      "actors [i in -1..1%s] A {}",
+      "actors [i in 0..1-2%s] A {}",
+      "actors [i in 0..1%s] A { send M to A[0..i-1] }",
+      "actors [i in 0..1%s] A { receive alts { M from A[j in -1..0] => {} } }",
+      "actors [i in 0..1%s] A { receive alts { M from A[j in 0..i-1] => {} N from A[i] => {} } }",
+      "actors [i in 0..1%s] A { receive alts { M[j in -1..0] from A[i] => {} } }",
+      "actors [i in 0..1%s] A { receive alts { M[j in 0..i-1] from A[i] => {} N from A[i] => {} } }")
+    for (family <- cases; modifier <- List("", " cyclic")) {
+      val declaration = family.format(modifier)
       withClue(declaration) {
         val error = intercept[FrontendException](compile("module Bounds " + declaration))
         assert(error.getMessage.contains("requires nonnegative bounds"), error.getMessage)
@@ -166,14 +169,42 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
 
   test("an actor range uses the addressed family's bounds") {
     val a = actor("A", 0)
-    val left = actor("R", -1)
-    val right = actor("R", 0)
+    val left = actor("R", 1)
+    val right = actor("R", 2)
     assertExpansion(
       """module CrossFamily
-        |actors [i in 0..0] A { send M to R[-1..0] }
-        |actors [i in -1..0 cyclic] R {}
+        |actors [i in 0..0] A { send M to R[1..2] }
+        |actors [i in 1..2 cyclic] R {}
         |""".stripMargin,
       s"module CrossFamily actor $a { send M to $left; send M to $right } actor $left {} actor $right {}")
+  }
+
+  test("negative message indices fail after substitution in sends, receives and receive alternatives") {
+    val statements = Seq(
+      "send Token[-1] to B[0]",
+      "send 0 Token[i-1] to B[1..0]",
+      "receive Token[i-1] from B[0]",
+      "receive alts { Token[j-1] from B[j in 0..1] => {} }")
+    for (statement <- statements) {
+      val error = intercept[FrontendException] {
+        compile(s"module Indices actors [i in 0..1 cyclic] A { $statement } actors [k in 0..1] B {}")
+      }
+      assert(error.getMessage.contains("message Token[-1] requires a nonnegative index"), error.getMessage)
+      assert(error.getMessage.contains("in actor A[0]"), error.getMessage)
+    }
+  }
+
+  test("zero is a valid message index in both send and receive") {
+    val model = compile("module Messages actor A { send Token[1-1] to B } actor B { receive Token[0] from A }")
+    assert(model.ir("A").values.collect { case push: IRQueuePush => push.msg }.toList == List(msg("Token", 0)))
+    assert(model.ir("B").values.collect { case pop: IRQueuePop => pop.msg }.toList == List(msg("Token", 0)))
+  }
+
+  test("an external cyclic actor index in a formula reports the address and declared bounds") {
+    val error = intercept[FrontendException] {
+      compile("""module Ring actors [i in 1..4 cyclic] R {} specs { ltl P: "F R[-1].ACTOR_END"; }""")
+    }
+    assert(error.getMessage.contains("R[-1] outside family bounds 1..4"), error.getMessage)
   }
 
   test("repeat accepts zero and rejects a negative count") {
@@ -210,10 +241,10 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
          |    send $t2 to $r4
          |    send $t2 to $r4
          |    receive alts {
-         |        $t1 from $r3 => { ${label("seen", 1, 3)}: send $t1 to $r3 }
-         |        $t1 from $r4 => { ${label("seen", 1, 4)}: send $t1 to $r4 }
-         |        $t2 from $r3 => { ${label("seen", 2, 3)}: send $t2 to $r3 }
-         |        $t2 from $r4 => { ${label("seen", 2, 4)}: send $t2 to $r4 }
+         |        $t1 from $r3 => { ${label("seen", 1)}: send $t1 to $r3 }
+         |        $t1 from $r4 => { ${label("seen", 2)}: send $t1 to $r4 }
+         |        $t2 from $r3 => { ${label("seen", 3)}: send $t2 to $r3 }
+         |        $t2 from $r4 => { ${label("seen", 4)}: send $t2 to $r4 }
          |        $u3 from $r3 => { skip }
          |        $u4 from $r4 => { skip }
          |        ${msg("V", 3)} from $r3 => { skip }
@@ -242,7 +273,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     }
   }
 
-  test("group labels use the source header number before the message and sender indices") {
+  test("branch numbers continue across headers and groups and skip empty ranges") {
     val receiver = actor("R", 1)
     val source =
       """module Groups
@@ -258,10 +289,10 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       s"""module Groups
          |actor $receiver {
          |    receive alts {
-         |        ${msg("M", 4)} from $receiver => { ${label("seen", 2, 4, 1)}: send ${msg("Ack", 4)} to Peer }
-         |        ${msg("M", 5)} from $receiver => { ${label("seen", 2, 5, 1)}: send ${msg("Ack", 5)} to Peer }
-         |        ${msg("N", 4)} from $receiver => { ${label("seen", 3, 4)}: send ${msg("Ack", 4)} to Peer }
-         |        ${msg("S", 7)} from $receiver => { ${label("solo", 7)}: skip }
+         |        ${msg("M", 4)} from $receiver => { ${label("seen", 1)}: send ${msg("Ack", 4)} to Peer }
+         |        ${msg("M", 5)} from $receiver => { ${label("seen", 2)}: send ${msg("Ack", 5)} to Peer }
+         |        ${msg("N", 4)} from $receiver => { ${label("seen", 3)}: send ${msg("Ack", 4)} to Peer }
+         |        ${msg("S", 7)} from $receiver => { ${label("solo", 4)}: skip }
          |    }
          |} actor Peer {}""".stripMargin)
   }
@@ -301,6 +332,62 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(missing.getMessage.contains("A.seen requires indices"))
   }
 
+  test("nested ranged receive labels identify the incoming message and sender by branch position") {
+    val model = compile(
+      """module Nested
+        |actor P {}
+        |actors [n in 3..4] S {}
+        |actors [i in 2..2] R {
+        |    start: receive alts {
+        |        Start[j in 5..6] from P => {
+        |            wait: receive alts {
+        |                Stop from P =>
+        |                Ack[k in 7..8] from S[m in 3..4] => { seen: skip }
+        |            }
+        |        }
+        |    }
+        |}
+        |specs { ltl P3: "F R[2].seen[2][3]"; }
+        |""".stripMargin)
+    val receiver = actor("R", 2)
+    val labels = model.labels(receiver)
+    val ir = model.ir(receiver)
+    val outer = ir(labels("start")).asInstanceOf[IRBranch]
+    assert(outer.cases.map(_.msg) == List(msg("Start", 5), msg("Start", 6)))
+    val expected = List(
+      ("Stop", "P"),
+      (msg("Ack", 7), actor("S", 3)), (msg("Ack", 7), actor("S", 4)),
+      (msg("Ack", 8), actor("S", 3)), (msg("Ack", 8), actor("S", 4)))
+    for ((start, i) <- outer.cases.zipWithIndex) {
+      assert(start.bodyStart == labels(label("wait", i + 1)))
+      val inner = ir(start.bodyStart).asInstanceOf[IRBranch]
+      assert(inner.cases.map(c => (c.msg, c.queueName)) == expected.map((m, s) => (m, s"Q[$receiver][$s]")))
+      val expectedBodies = (1 to 5).map(n => labels(label("seen", i + 1, n)))
+      assert(inner.cases.map(_.bodyStart) == expectedBodies)
+      assert(expectedBodies.forall(id => ir(id).isInstanceOf[IRSkip]))
+    }
+    assert(model.userSpecs.exists(_.formula == s"F $receiver.${label("seen", 2, 3)}"))
+  }
+
+  test("ordinary and otherwise blocks inherit the path and an ordinary branch counts toward later positions") {
+    val model = compile(
+      """module Paths actor P {}
+        |actors [i in 2..2] R {
+        |    receive alts {
+        |        Stop from P => { plain: skip }
+        |        Start[j in 5..5] from P => {
+        |            wait: receive alts {
+        |                Ack from P => { ack: skip }
+        |                otherwise => { fallback: skip }
+        |            }
+        |        }
+        |        otherwise => { idle: skip }
+        |    }
+        |}""".stripMargin)
+    val names = model.labels(actor("R", 2)).keySet.map(Mangling.display)
+    assert(names == Set("plain", "wait[2]", "ack[2]", "fallback[2]", "idle"))
+  }
+
   test("the shared body sees only the indices bound for its own header") {
     val source = """module Bindings actors [i in 1..1] A {
                    |    receive alts {
@@ -326,16 +413,15 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(error.getMessage.contains("index 'j' is already bound"), error.getMessage)
   }
 
-  test("colliding indexed labels from separate groups report the ambiguous name and advise duplicating the branch") {
-    val source = """module Ambiguous actor A {
-                   |    receive alts {
-                   |        M from A => N from A => { seen: skip }
-                   |        P from A => Q from A => { seen: skip }
-                   |    }
-                   |}""".stripMargin
-    val message = intercept[FrontendException](compile(source)).getMessage
-    assert(message.contains("ambiguous label A.seen[1]"), message)
-    assert(message.contains("please duplicate the branch"), message)
+  test("separate groups may use the same label at different branch positions") {
+    val result = compile(
+      """module Groups actor A {
+        |    receive alts {
+        |        M from A => N from A => { seen: skip }
+        |        P from A => Q from A => { seen: skip }
+        |    }
+        |}""".stripMargin)
+    assert(result.labels("A").keySet == (1 to 4).map(n => label("seen", n)).toSet)
   }
 
   test("a ranged send labels its first send or its skip when the range is empty") {
@@ -420,13 +506,18 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
   test("CTL until preserves its brackets and resolves constant arithmetic against the specialized body") {
     val result = compile(
       """module Until
-        |actors [i in -1..1 cyclic] A {
-        |    receive alts { T[j in 2..3] from Head => { seen: skip } }
+        |actors [i in 0..1 cyclic] A {
+        |    wait: receive alts { T[j in 2..3] from Head => { seen: skip } }
         |}
-        |instance Head of A[-1] { ready: skip }
-        |specs { ctl P: "E[A[1 - 2].ready U A[3 / 2].seen[(2+4)/2]]"; }
+        |instance Head of A[0] { ready: skip }
+        |specs { ctl P: "E[A[1 - 1].ready U A[3 / 2].seen[(1+3)/2]]"; }
         |""".stripMargin)
-    val expected = s"E[${actor("A", -1)}.ready U ${actor("A", 1)}.${label("seen", 3)}]"
+    val receiver = actor("A", 1)
+    val seen = label("seen", 2)
+    val labels = result.labels(receiver)
+    val wait = result.ir(receiver)(labels("wait")).asInstanceOf[IRBranch]
+    assert(wait.cases.exists(c => c.msg == msg("T", 3) && c.bodyStart == labels(seen)))
+    val expected = s"E[${actor("A", 0)}.ready U $receiver.$seen]"
     assert(result.userSpecs.exists(s => s.logic == "ctl" && s.name == "P" && s.formula == expected))
   }
 
@@ -439,7 +530,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
         |specs { RecoveryProperty; }
         |""".stripMargin)
     val a = actor("A", 1)
-    val expected = Set(2, 3).map(j => s"[] ($a.${label("fail_recv", j)} -> <> $a.start_retry)")
+    val expected = Set(1, 2).map(branch => s"[] ($a.${label("fail_recv", branch)} -> <> $a.start_retry)")
     assert(result.userSpecs.map(_.formula).toSet == expected)
   }
 
@@ -501,8 +592,9 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       "actors [i in 1..2] A {} instance H of A[2] { here: skip here: skip }" -> "A[2].here",
       """actors [i in 1..2] A { receive alts {
         |    T[j in 1..2] from A[i] => { seen: skip }
+        |} receive alts {
         |    U[j in 2..3] from A[i] => { seen: skip }
-        |} }""".stripMargin -> "A[1].seen[2]"
+        |} }""".stripMargin -> "A[1].seen[1]"
     )
     cases.foreach { (declaration, qualifiedLabel) =>
       withClue(declaration) {
@@ -569,7 +661,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
                 |""".stripMargin)
     }
     val message = error.getMessage
-    assert(message.contains("A[2].seen[3]") || message.contains("A[2].seen[4]"), message)
+    assert(message.contains("A[2].seen[1]") || message.contains("A[2].seen[2]"), message)
   }
 
   test("an indexed label with no surviving copy is diagnosed for its specific actor") {
@@ -620,8 +712,8 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
         |""".stripMargin
     val result = compile(source)
     val a = actor("A", 1)
-    val empty = result.ir(a)(result.labels(a)(label("seen", 0))).asInstanceOf[IRSkip]
-    val sent = result.ir(a)(result.labels(a)(label("seen", 1))).asInstanceOf[IRQueuePush]
+    val empty = result.ir(a)(result.labels(a)(label("seen", 1))).asInstanceOf[IRSkip]
+    val sent = result.ir(a)(result.labels(a)(label("seen", 2))).asInstanceOf[IRQueuePush]
     assert(empty.lineNumber == 5 && sent.lineNumber == 5)
   }
 

@@ -23,7 +23,7 @@ class IndexedRangeSendSpec extends AnyFunSuite {
     for (i <- 1 to 2; j <- 0 to 1) {
       val sender = Mangling.actor("S", i)
       val instructions = model.ir(sender)
-      val start = model.labels(sender)(Mangling.label("fanout", List(BigInt(j))))
+      val start = model.labels(sender)(Mangling.label("fanout", List(BigInt(j + 1))))
       val first = instructions(start).asInstanceOf[IRQueuePush]
       val second = instructions(first.next).asInstanceOf[IRQueuePush]
       val message = Mangling.message("Packet", 2 * i + j)
