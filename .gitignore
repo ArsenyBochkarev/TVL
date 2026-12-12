@@ -87,6 +87,8 @@ pan.out
 __tlacache__
 .tlacache
 *.cfg
+!/examples/non-tvl/*/pluscal/*/*.tla
+!/examples/non-tvl/*/pluscal/*/*.cfg
 *.old
 *.bin
 *.out
