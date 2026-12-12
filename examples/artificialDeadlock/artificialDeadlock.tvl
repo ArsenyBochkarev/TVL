@@ -1,0 +1,16 @@
+module ArtificialDeadlock
+
+// At K = 1 both actors block on their second send. At K >= 2 both finish.
+actor A {
+    send 2 Data to B
+    receive 2 Data from B
+}
+
+actor B {
+    send 2 Data to A
+    receive 2 Data from A
+}
+
+specs {
+    ltl BothFinish: "F (A.ACTOR_END && B.ACTOR_END)";
+}

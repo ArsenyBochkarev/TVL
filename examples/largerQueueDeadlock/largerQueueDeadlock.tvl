@@ -1,0 +1,22 @@
+module LargerQueueDeadlock
+
+// Channel size = 1 verifies successfully
+// Channel size = 2 fails
+actor Sender {
+    send 2 Data to Receiver
+    receive alts {
+        Ready from Receiver => { skip }
+        otherwise => { skip }
+    }
+    receive Ack from Receiver
+}
+
+actor Receiver {
+    send Ready to Sender
+    receive 2 Data from Sender
+    send Ack to Sender
+}
+
+specs {
+    ltl BothFinish: "F (Sender.ACTOR_END && Receiver.ACTOR_END)";
+}
