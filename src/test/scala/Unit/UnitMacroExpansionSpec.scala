@@ -553,10 +553,10 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       val code = target.translate(result.ir)
       val token = msg("T", 1)
       val channel = Mangling.channel(actor("A", 1), "Source")
-      val received = s"recv_${channel}_MSG_$token"
-      assert(code.contains(s"$received = FALSE"))
-      assert(code.contains(s"$received := TRUE"))
-      assert(code.contains(s"\"MSG_$token\""))
+      val queue = s"""channels["$channel"]"""
+      assert(code.contains(s"$channel |-> <<>>"))
+      assert(code.contains(s"""Head($queue) = "MSG_$token""""))
+      assert(code.contains(s"$queue := Tail($queue)"))
       val alternatives = code.linesIterator.map(_.trim).filter(Set("either", "or", "end either;")).toList
       assert(alternatives == List("either", "or", "end either;"))
     } finally {

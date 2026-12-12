@@ -43,4 +43,8 @@ Links == {e \in Nodes \X Nodes: e[1] # e[2]}
     Send(self, second, "TOK");
   }
 } *)
+
+MsgDeliveredProperty ==
+  \A e \in Links : ([]<>(q[e] = <<>>)) \/ ([]<>(<<Len(q'[e]) < Len(q[e])>>_q))
+
 =============================================================================

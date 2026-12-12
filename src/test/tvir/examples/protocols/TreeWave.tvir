@@ -8,12 +8,10 @@ Actor: B
   9: IREnd(9,36,(-1,-1))
   10: IRQueuePop(10,26,(-1,-1),11,Q[B][C],TOK)
   11: IRQueuePush(11,27,(-1,-1),12,Q[A][B],TOK)
-  12: IRQueuePush(12,28,(-1,-1),13,Q[C][B],TOK)
-  13: IRJump(13,24,(-1,-1),9)
+  12: IRQueuePush(12,28,(-1,-1),9,Q[C][B],TOK)
   14: IRQueuePop(14,31,(-1,-1),15,Q[B][A],TOK)
   15: IRQueuePush(15,32,(-1,-1),16,Q[C][B],TOK)
-  16: IRQueuePush(16,33,(-1,-1),17,Q[A][B],TOK)
-  17: IRJump(17,24,(-1,-1),9)
+  16: IRQueuePush(16,33,(-1,-1),9,Q[A][B],TOK)
 
 Actor: C
   4: IRQueuePush(4,18,(-1,-1),5,Q[B][C],TOK)

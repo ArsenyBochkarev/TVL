@@ -36,7 +36,9 @@ Neighbours == [n \in Nodes |->
     send_token_A:
       Send("A", target_A, "TOK");
     await_return_A:
-      Receive("A", target_A, "TOK");
+      with (src \in Neighbours["A"]) {
+        Receive("A", src, "TOK");
+      };
     };
   return_to_parent_A:
     skip;
@@ -65,13 +67,12 @@ Neighbours == [n \in Nodes |->
     send_token_B:
       Send("B", target_B, "TOK");
     await_return_B:
-      Receive("B", target_B, "TOK");
+      with (src \in Neighbours["B"]) {
+        Receive("B", src, "TOK");
+      };
     };
   return_to_parent_B:
     Send("B", parent_B, "TOK");
-      goto Done;
-  decide_B:
-    skip;
   }
 
   fair process (Node_C = "C")
@@ -94,13 +95,12 @@ Neighbours == [n \in Nodes |->
     send_token_C:
       Send("C", target_C, "TOK");
     await_return_C:
-      Receive("C", target_C, "TOK");
+      with (src \in Neighbours["C"]) {
+        Receive("C", src, "TOK");
+      };
     };
   return_to_parent_C:
     Send("C", parent_C, "TOK");
-      goto Done;
-  decide_C:
-    skip;
   }
 
   fair process (Node_D = "D")
@@ -123,14 +123,23 @@ Neighbours == [n \in Nodes |->
     send_token_D:
       Send("D", target_D, "TOK");
     await_return_D:
-      Receive("D", target_D, "TOK");
+      with (src \in Neighbours["D"]) {
+        Receive("D", src, "TOK");
+      };
     };
   return_to_parent_D:
     Send("D", parent_D, "TOK");
-      goto Done;
-  decide_D:
-    skip;
   }
 
 } *)
+
+FinishingProperty == <> (\A n \in Nodes : pc[n] = "Done")
+
+Correctness == [] (pc["A"] = "Done" => \A n \in Nodes \ {"A"} : pc[n] = "Done")
+
+ValidityProperty == [] ((\A n \in Nodes : pc[n] = "Done") => (\A e \in Links : q[e] = <<>>))
+
+MsgDeliveredProperty ==
+  \A e \in Links : ([]<>(q[e] = <<>>)) \/ ([]<>(<<Len(q'[e]) < Len(q[e])>>_q))
+
 =============================================================================

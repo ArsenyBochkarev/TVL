@@ -14,18 +14,43 @@ class Promela extends TargetTranslator {
   override def getFinishingProperty: String =
     if (!isPropEnabled("FinishingProperty") || finishedProperties.isEmpty) ""
     else "ltl FinishingProperty { <>(" + finishedProperties.mkString(s" && ") + ") }"
-  private var channelMessages: List[(String, String)] = Nil
   override def getMsgDeliveredProperty: String =
     if !isPropEnabled("MsgDeliveredProperty") then ""
-    else if channelMessages.isEmpty then "ltl MsgDeliveredProperty { true }"
-    else
-      val clauses = channelMessages.map { (channel, message) =>
-        s"[] (send_${channel}_${message} -> <> recv_${channel}_${message})"
-      }
-      "ltl MsgDeliveredProperty { " + clauses.mkString(" && ") + " }"
+    else if channels.isEmpty then "ltl MsgDeliveredProperty { true }"
+    else "ltl MsgDeliveredProperty { []<> (TVLx_deliveryRemaining <= 0) }"
+
+  // A run can observe any one enqueue. Its queue position reaches zero exactly when that copy is received
+  private val deliveryMonitor =
+    """chan TVLx_deliveryQueue;
+      |int TVLx_deliveryRemaining = -1;
+      |
+      |inline TVLx_sent(q) {
+      |  if
+      |  :: skip
+      |  :: TVLx_deliveryRemaining < 0 ->
+      |     TVLx_deliveryQueue = q;
+      |     TVLx_deliveryRemaining = len(q)
+      |  fi
+      |}
+      |
+      |inline TVLx_received(q) {
+      |  if
+      |  :: TVLx_deliveryRemaining > 0 && TVLx_deliveryQueue == q -> TVLx_deliveryRemaining--
+      |  :: else -> skip
+      |  fi
+      |}
+      |
+      |""".stripMargin
+
+  private def recordSend(channel: String): String =
+    if isPropEnabled("MsgDeliveredProperty") then s"TVLx_sent($channel); " else ""
+
+  private def recordReceive(channel: String): String =
+    if isPropEnabled("MsgDeliveredProperty") then s"TVLx_received($channel); " else ""
   private var channels: List[String] = List.empty[String]
   override def getValidityProperty: String =
-    if (!isPropEnabled("ValidityProperty") || finishedProperties.isEmpty || channels.isEmpty) ""
+    if (!isPropEnabled("ValidityProperty")) ""
+    else if channels.isEmpty then "ltl ValidityProperty { true }"
     else
       val sb = new StringBuilder()
       sb.append(s"ltl ValidityProperty { [](${finishedProperties.mkString(s" && ")} -> (")
@@ -38,9 +63,11 @@ class Promela extends TargetTranslator {
 
   override def translate(actors: mutable.Map[String, mutable.Map[Int, IRInstruction]]): String = {
     val sb = new StringBuilder()
+    val actorNames = actors.keys.toList.sorted
+    finishedProperties = actorNames.map(name => s"(${name}_finished == true)")
     sb.append("/* Automatically generated file, do not edit! */\n\n")
 
-    channelMessages = collectChannelMessages(actors.values.flatMap(_.values)).map { (queue, message) =>
+    val channelMessages = collectChannelMessages(actors.values.flatMap(_.values)).map { (queue, message) =>
       (getChannelName(queue), getMsgName(message))
     }
     // Define all messages
@@ -59,15 +86,13 @@ class Promela extends TargetTranslator {
     }
     sb.append("\n")
 
-    // Declare global variables for 'message delivered' property
-    channelMessages.foreach { (channel, message) =>
-      sb.append(s"bool send_${channel}_${message} = false; bool recv_${channel}_${message} = false;\n")
-    }
-    sb.append("\n")
+    if isPropEnabled("MsgDeliveredProperty") && channels.nonEmpty then sb.append(deliveryMonitor)
 
     indexInstructions(actors)
-    actors.keys.toSeq.sorted.foreach { actor =>
-      sb.append(s"bool ${actor}_finished = false;\n")
+    actorNames.foreach { actor =>
+      val instructions = actors(actor)
+      val initiallyFinished = instructions.valuesIterator.filterNot(isParallel).minByOption(_.id).forall(_.isInstanceOf[IREnd])
+      sb.append(s"bool ${actor}_finished = $initiallyFinished;\n")
       // Global PCs let temporal properties observe all branches of the actor
       collectSchedVars(actors(actor).values).foreach { (fork, starts) =>
         starts.zipWithIndex.foreach { (start, i) =>
@@ -77,7 +102,7 @@ class Promela extends TargetTranslator {
     }
 
     // Actors
-    actors.keys.toSeq.sorted.foreach { actorName =>
+    actorNames.foreach { actorName =>
       sb.append(translateActor(actorName, actors(actorName)))
       sb.append("\n")
     }
@@ -100,6 +125,11 @@ class Promela extends TargetTranslator {
     val resets = resetsByExit(instructions.values)
     def resetScope(exit: Int): String =
       resets.getOrElse(exit, Nil).map { (variable, initial) => s"$variable = $initial; " }.mkString
+    // Publish completion in the step that consumes the last source instruction
+    def completesOnEntry(target: Int): Boolean =
+      instructions.get(target).exists(i => i.isInstanceOf[IREnd] && !isParallel(i))
+    def finishOnEntry(target: Int): String =
+      if completesOnEntry(target) then s"${name}_finished = true; " else ""
 
     collectGuardVars(instructions.values).toList.sorted.foreach { (v, n) =>
       sb.append(indent + s"int $v = $n;\n")
@@ -117,29 +147,32 @@ class Promela extends TargetTranslator {
           else
             val channel = getChannelName(q)
             val message = getMsgName(msg)
-            sb.append(s"$channel ! $message;\n")
-            sb.append(s"atomic { send_${channel}_$message = true; };\n")
+            sb.append(s"atomic { $channel ! $message; ${recordSend(channel)}${finishOnEntry(next)}};\n")
             sb.append(s"goto L_$next\n")
 
         case IRQueuePop(_, _, _, next, q, msg) =>
           val channel = getChannelName(q)
           val message = getMsgName(msg)
-          sb.append(s"$channel ? $message;\n")
-          sb.append(s"atomic { recv_${channel}_$message = true; };\n")
+          sb.append(s"atomic { $channel ? $message; ${recordReceive(channel)}${finishOnEntry(next)}};\n")
           sb.append(s"goto L_$next;\n")
 
         case IRJump(_, _, _, target) =>
-          sb.append(s"${resetScope(target)}goto L_$target;\n")
+          val effects = resetScope(target) + finishOnEntry(target)
+          if effects.nonEmpty then sb.append(s"atomic { $effects}; ")
+          sb.append(s"goto L_$target;\n")
 
         case IRJumpGuard(_, _, _, next, guardVar, target, _) =>
           sb.append(indent + "if\n")
-          sb.append(indent * 2 + s":: $guardVar > 0 -> $guardVar = $guardVar - 1; goto L_$target;\n")
-          sb.append(indent * 2 + s":: else -> ${resetScope(next)}goto L_$next;\n")
+          sb.append(indent * 2 + s":: atomic { $guardVar > 0 -> $guardVar = $guardVar - 1; ${finishOnEntry(target)}}; goto L_$target;\n")
+          sb.append(indent * 2 + s":: atomic { $guardVar == 0 -> ${resetScope(next)}${finishOnEntry(next)}}; goto L_$next;\n")
           sb.append(indent + "fi;\n")
 
         case IRChoice(_, _, _, branches) =>
           sb.append("if\n")
-          branches.foreach { b => sb.append(indent * 2 + s":: true -> goto L_$b;\n") }
+          branches.foreach { b =>
+            val guard = if completesOnEntry(b) then s"${name}_finished = true" else "true"
+            sb.append(indent * 2 + s":: $guard -> goto L_$b;\n")
+          }
           sb.append(indent + "fi;\n")
 
         case branch: IRBranch =>
@@ -148,18 +181,19 @@ class Promela extends TargetTranslator {
             val channel = getChannelName(c.queueName)
             val message = getMsgName(c.msg)
             sb.append(indent + s":: $channel ? $message ->\n")
-            sb.append(indent * 2 + s"recv_${channel}_$message = true; goto L_${c.bodyStart};\n")
+            sb.append(indent * 2 + s"${recordReceive(channel)}${finishOnEntry(c.bodyStart)}goto L_${c.bodyStart};\n")
           }
           branch.otherwise.foreach { target =>
-            sb.append(indent + s":: ${noMatchingHead(branch)} -> goto L_$target;\n")
+            sb.append(indent + s":: ${noMatchingHead(branch)} -> ${finishOnEntry(target)}goto L_$target;\n")
           }
           sb.append(indent + "fi;\n}\n")
 
         case IRSkip(_, _, _, next) =>
-          sb.append(s"skip; goto L_$next\n")
+          if completesOnEntry(next) then sb.append(s"${name}_finished = true; ") else sb.append("skip; ")
+          sb.append(s"goto L_$next\n")
 
         case block: IRParallelExec =>
-          emitParallel(sb, name, instructions, block, resetScope)
+          emitParallel(sb, name, instructions, block, resetScope, finishOnEntry)
 
         case _: IRParallelEnd => throw new IllegalArgumentException(s"parallel end $id outside a branch")
 
@@ -168,8 +202,7 @@ class Promela extends TargetTranslator {
       }
     }
 
-    sb.append(s"L_END_ACTOR_$name: ${name}_finished = true;\n")
-    finishedProperties = finishedProperties :+ s"(${name}_finished == true)"
+    sb.append(s"L_END_ACTOR_$name: skip;\n")
     sb.append("}\n")
     sb.toString()
   }
@@ -180,7 +213,7 @@ class Promela extends TargetTranslator {
   }
 
   private def emitParallel(sb: StringBuilder, actor: String, instructions: collection.Map[Int, IRInstruction],
-                           block: IRParallelExec, resetScope: Int => String): Unit = {
+                           block: IRParallelExec, resetScope: Int => String, finishOnEntry: Int => String): Unit = {
     val branches = block.branches.zipWithIndex.map { (start, i) =>
       val pc = branchPc(actor, block.id, i + 1)
       (pc, start, branchInstructions(instructions, start, block.breakExit))
@@ -208,18 +241,18 @@ class Promela extends TargetTranslator {
         def step(target: Int, guard: String = "", effect: String = ""): Unit = {
           val enabled = if guard.isEmpty then at else s"$at && $guard"
           val move = if target == block.breakExit then s"goto L_$target;" else s"$pc = $target;"
-          option(instr.id, Some(target), enabled, effect + resetScope(target) + move)
+          option(instr.id, Some(target), enabled, effect + resetScope(target) + finishOnEntry(target) + move)
         }
         def receive(q: String, m: String, next: Int): Unit = {
           val channel = getChannelName(q)
           val message = getMsgName(m)
-          step(next, s"$channel ? [$message]", s"$channel ? $message; recv_${channel}_$message = true; ")
+          step(next, s"$channel ? [$message]", s"$channel ? $message; " + recordReceive(channel))
         }
         instr match {
           case IRQueuePush(_, _, _, next, q, m) =>
             val channel = getChannelName(q)
             val message = getMsgName(m)
-            step(next, s"len($channel) < $channelSizeLimit", s"$channel ! $message; send_${channel}_$message = true; ")
+            step(next, s"len($channel) < $channelSizeLimit", s"$channel ! $message; " + recordSend(channel))
           case IRQueuePop(_, _, _, next, q, m) => receive(q, m, next)
           case IRJump(_, _, _, target) => step(target)
           case IRJumpGuard(_, _, _, next, counter, target, _) =>
@@ -232,14 +265,14 @@ class Promela extends TargetTranslator {
             branch.otherwise.foreach(target => step(target, noMatchingHead(branch)))
           case IRSkip(_, _, _, next) => step(next)
           case _: IRParallelEnd => () // The join below waits for every branch to reach its end
-          case _: IREnd => option(instr.id, None, at, s"goto L_END_ACTOR_$actor;")
+          case _: IREnd => option(instr.id, None, at, s"${actor}_finished = true; goto L_END_ACTOR_$actor;")
           case _: IRParallelExec => throw new IllegalArgumentException("nested parallel blocks are forbidden")
         }
       }
     }
 
     val ends = branches.map { (pc, _, nodes) => (pc, nodes.collect { case e: IRParallelEnd => e.id }) }
-    val join = s"${resetScope(block.breakExit)}goto L_${block.breakExit};"
+    val join = s"${resetScope(block.breakExit)}${finishOnEntry(block.breakExit)}goto L_${block.breakExit};"
     ends match {
       case Nil => option(block.id, Some(block.breakExit), "true", join)
       case (firstPc, firstEnds) :: rest if firstEnds.nonEmpty && rest.forall(_._2.nonEmpty) =>

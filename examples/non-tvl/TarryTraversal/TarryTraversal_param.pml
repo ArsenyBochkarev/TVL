@@ -15,13 +15,13 @@ chan dc = [K] of { mtype };
 proctype Node(bool initiator; byte degree;
               chan out0, in0, out1, in1, out2, in2) {
     bit used[3];
-    chan outgoing[3], incoming[3];
+    chan outgoing[3];
     byte parent, next;
 
     d_step {
-        outgoing[0] = out0; incoming[0] = in0;
-        outgoing[1] = out1; incoming[1] = in1;
-        outgoing[2] = out2; incoming[2] = in2
+        outgoing[0] = out0;
+        outgoing[1] = out1;
+        outgoing[2] = out2
     }
     if
     :: initiator -> skip
@@ -42,14 +42,17 @@ proctype Node(bool initiator; byte degree;
         fi;
         used[next] = true;
         outgoing[next]!TOK;
-        incoming[next]?TOK
+        if
+        :: in0?TOK
+        :: in1?TOK
+        :: degree == 3 && in2?[TOK] -> in2?TOK
+        fi
     :: else -> break
     od;
     if
-    :: initiator -> decide: skip
-    :: !initiator -> outgoing[parent]!TOK
-    fi;
-    finished[_pid] = true
+    :: initiator -> decide: finished[_pid] = true
+    :: !initiator -> atomic { outgoing[parent]!TOK; finished[_pid] = true }
+    fi
 }
 
 init {
@@ -61,7 +64,8 @@ init {
     }
 }
 
-ltl Correctness { finished[1] -> (finished[2] && finished[3] && finished[4]) }
+ltl FinishingProperty { <> (finished[1] && finished[2] && finished[3] && finished[4]) }
+ltl Correctness { [] (finished[1] -> (finished[2] && finished[3] && finished[4])) }
 
 ltl MsgDeliveredProperty {
     [] (len(ab) > 0 -> <> (len(ab) == 0)) &&

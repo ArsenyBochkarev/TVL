@@ -1,9 +1,16 @@
 // Select one directed channel and message kind, including the client ID when relevant
 byte pair;
-bit observer_ready, sent_once, received_once;
+bit observer_ready, receive_phase;
+int pending;
 
-#define mark_sent(key) sent_once = sent_once || (pair == (key))
-#define mark_received(key) received_once = received_once || (pair == (key))
+#define mark_sent(key) pending = pending + (pair == (key))
+
+inline mark_received(key) {
+    if
+    :: pair == (key) -> pending--; receive_phase = !receive_phase
+    :: else -> skip
+    fi
+}
 
 active proctype SelectPair() {
     atomic {
@@ -103,5 +110,8 @@ init {
     }
 }
 
-ltl MsgDeliveredProperty { [] (sent_once -> <> received_once) }
+// queue delivery holds if the selected backlog empties repeatedly or receives continue forever
+ltl MsgDeliveredProperty {
+    ([] <> (pending == 0)) || (([] <> receive_phase) && ([] <> !receive_phase))
+}
 ltl LossDetectionProperty { [] ((PayProcessor@expired_msg_recovery && PayProcessor:client == 0) -> <> (Client[first_client]@recovery_loss_detected)) }

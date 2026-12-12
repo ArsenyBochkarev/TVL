@@ -1,7 +1,7 @@
 package Unit
 
 import Translator.Frontend.{FrontendException, FrontendPipeline, TVIRReader}
-import Translator.IR.IRJump
+import Translator.IR.*
 import org.antlr.v4.runtime.CharStreams
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -13,6 +13,39 @@ import scala.util.matching.Regex
  * IR case classes (e.g. `IRQueuePush`, `IRJump`, etc.).
  */
 class UnitIRSpec extends AnyFunSuite {
+
+  test("terminal choices enter actor end on their last source step") {
+    val source =
+      """module FinalBranches
+        |actor B {}
+        |actor A {
+        |  choose {} or {
+        |    recv: receive alts {
+        |      M from B => {}
+        |      N from B => { sendLast: send Ack to B }
+        |      otherwise => { keep: skip }
+        |    }
+        |  } or { repeat { stop: break } }
+        |    or { guard: repeat 2 { skip } }
+        |    or { fork: parallel { left: skip } and { skip } }
+        |}""".stripMargin
+    val model = FrontendPipeline.run(CharStreams.fromString(source), debug = false)
+    val restored = TVIRReader.fromTVIRString(model.toTVIRString)
+    val ir = restored.ir("A")
+    val labels = restored.labels("A")
+    val end = ir.values.collectFirst { case e: IREnd => e.id }.get
+    assert(ir(ir.keys.min).asInstanceOf[IRChoice].branches.head == end)
+    val recv = ir(labels("recv")).asInstanceOf[IRBranch]
+    assert(recv.cases.map(_.bodyStart) == List(end, labels("sendLast")))
+    assert(recv.otherwise.contains(labels("keep")))
+    assert(ir(labels("sendLast")).asInstanceOf[IRQueuePush].next == end)
+    assert(ir(labels("keep")).asInstanceOf[IRSkip].next == end)
+    assert(ir(labels("stop")).asInstanceOf[IRJump].target == end)
+    assert(ir(labels("guard")).asInstanceOf[IRJumpGuard].next == end)
+    assert(ir(labels("fork")).asInstanceOf[IRParallelExec].breakExit == end)
+    val barrier = ir(ir(labels("left")).asInstanceOf[IRSkip].next).asInstanceOf[IRParallelEnd]
+    assert(barrier.joinPc == end)
+  }
 
   test("break targets the nearest repeat or parallel and survives a TVIR round-trip") {
     val source =

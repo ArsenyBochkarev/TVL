@@ -53,19 +53,14 @@ class TranslationRulesSpec extends AnyFunSuite {
            |specs { MsgDeliveredProperty; }
            |""".stripMargin, new PlusCal())
 
-      val steps = code.split("""\bgoto (?:L_|TVLx_dispatch_)\d+;""").toList
+      assert(property.contains("""\A q \in {"Q_Gateway_Client1", "Q_Gateway_Client2"}"""))
       for (client <- List("Client1", "Client2")) {
         val channel = s"Q_Gateway_$client"
-        val sent = s"send_${channel}_MSG_PayReq"
-        val received = s"recv_${channel}_MSG_PayReq"
         val queue = s"""channels["$channel"]"""
-        assert(code.contains(s"$sent = FALSE"))
-        assert(code.contains(s"$received = FALSE"))
-        assert(property.contains(s"($sent ~> $received)"))
-        assert(steps.exists(s => s.contains(s"""Append($queue, "MSG_PayReq")""") && s.contains(s"$sent := TRUE")))
-        val receiveSteps = steps.filter(_.contains(s"Tail($queue)"))
-        assert(receiveSteps.nonEmpty)
-        assert(steps.filter(_.contains(s"$received := TRUE")) == receiveSteps)
+        assert(code.contains(s"$channel |-> <<>>"))
+        assert(code.contains(s"""$queue := Append($queue, "MSG_PayReq")"""))
+        assert(code.contains(s"""Head($queue) = "MSG_PayReq""""))
+        assert(code.contains(s"$queue := Tail($queue)"))
       }
     }
   }
@@ -77,13 +72,18 @@ class TranslationRulesSpec extends AnyFunSuite {
         |actor Gateway { receive Thanks from Client }
         |specs { MsgDeliveredProperty; }
         |""".stripMargin
-    for (target <- List(new PlusCal(), new Promela())) {
-      val (_, property) = translateDelivery(source, target)
-      for (msg <- List("PayReq", "Thanks")) {
-        assert(property.contains(s"send_Q_Gateway_Client_MSG_$msg"))
-        assert(property.contains(s"recv_Q_Gateway_Client_MSG_$msg"))
-      }
-    }
+    val (tla, tlaProperty) = translateDelivery(source, new PlusCal())
+    val queue = """channels["Q_Gateway_Client"]"""
+    assert(tla.contains(s"""Append($queue, "MSG_PayReq")"""))
+    assert(tla.contains(s"""Head($queue) = "MSG_Thanks""""))
+    assert(tlaProperty.contains("channels[q] = <<>>"))
+    assert(tlaProperty.contains("Len(channels'[q]) < Len(channels[q])"))
+
+    val (spin, spinProperty) = translateDelivery(source, new Promela())
+    for (msg <- List("PayReq", "Thanks"))
+      assert(spin.contains(s"Q_Gateway_Client ! MSG_$msg; TVLx_sent(Q_Gateway_Client)"))
+    assert(spin.contains("Q_Gateway_Client ? MSG_Thanks; TVLx_received(Q_Gateway_Client)"))
+    assert(spinProperty.contains("[]<> (TVLx_deliveryRemaining <= 0)"))
   }
 
   test("delivery holds vacuously in a model with no messages") {
@@ -194,7 +194,7 @@ class TranslationRulesSpec extends AnyFunSuite {
       val branch = model.ir("A").values.collectFirst { case b: IRBranch => b }.get
       val target = new Promela()
       val code = target.translate(model.ir)
-      val options = code.split("atomic \\{").tail.map(_.takeWhile(_ != '}'))
+      val options = code.split("atomic \\{").tail.flatMap(_.takeWhile(_ != '}').split("::"))
       val (scheduler, arm) = branch.scheduler
       val parallel = scheduler != -1
       val branchPc = s"${target.getSchedVarName(scheduler, arm)}_TVLx_A"
@@ -203,7 +203,7 @@ class TranslationRulesSpec extends AnyFunSuite {
         val q = target.getChannelName(c.queueName)
         val m = target.getMsgName(c.msg)
         assert(options.exists { step =>
-          step.contains(s"$q ? $m") && step.contains(s"recv_${q}_$m = true;") && step.contains(advance(c.bodyStart)) &&
+          step.contains(s"$q ? $m") && step.contains(s"TVLx_received($q)") && step.contains(advance(c.bodyStart)) &&
             (!parallel || step.contains(s"$branchPc == ${branch.id} && $q ? [$m]"))
         })
       }

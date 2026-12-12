@@ -1,70 +1,61 @@
 module TarryTraversal
 
-// Side[1] (B) and Side[2] (D) each connect to both A and C.
-// A and C also have a direct edge.
+// Side[1] (B) and Side[2] (D) each connect to both A and C
+// A and C also have a direct edge
 
+// After passing the token, a node accepts its next visit from any neighbor
 actor A {
     choose {
         send TOK to Side[1]
-        receive TOK from Side[1]
+        receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
         choose {
             send TOK to C
-            receive TOK from C
+            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
             send TOK to Side[2]
-            receive TOK from Side[2]
-            skip
         } or {
             send TOK to Side[2]
-            receive TOK from Side[2]
+            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
             send TOK to C
-            receive TOK from C
-            skip
         }
     } or {
         send TOK to C
-        receive TOK from C
+        receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
         choose {
             send TOK to Side[1]
-            receive TOK from Side[1]
+            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
             send TOK to Side[2]
-            receive TOK from Side[2]
-            skip
         } or {
             send TOK to Side[2]
-            receive TOK from Side[2]
+            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
             send TOK to Side[1]
-            receive TOK from Side[1]
-            skip
         }
     } or {
         send TOK to Side[2]
-        receive TOK from Side[2]
+        receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
         choose {
             send TOK to Side[1]
-            receive TOK from Side[1]
+            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
             send TOK to C
-            receive TOK from C
-            skip
         } or {
             send TOK to C
-            receive TOK from C
+            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
             send TOK to Side[1]
-            receive TOK from Side[1]
-            decide: skip
         }
     }
+    receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+    decide: skip
 }
 
 actors [i in 1..2] Side {
     receive alts {
         TOK from A => {
             send TOK to C
-            receive TOK from C
+            receive alts { TOK from A => TOK from C => { skip } }
             send TOK to A
         }
         TOK from C => {
             send TOK to A
-            receive TOK from A
+            receive alts { TOK from A => TOK from C => { skip } }
             send TOK to C
         }
     }
@@ -75,46 +66,45 @@ actor C {
         TOK from A => {
             choose {
                 send TOK to Side[1]
-                receive TOK from Side[1]
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to Side[2]
-                receive TOK from Side[2]
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to A
             } or {
                 send TOK to Side[2]
-                receive TOK from Side[2]
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to Side[1]
-                receive TOK from Side[1]
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to A
             }
         }
         TOK from Side[1] => {
             choose {
                 send TOK to A
-                receive TOK from A
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to Side[2]
-                receive TOK from Side[2]
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to Side[1]
             } or {
                 send TOK to Side[2]
-                receive TOK from Side[2]
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to A
-                receive TOK from A
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to Side[1]
             }
         }
         TOK from Side[2] => {
             choose {
                 send TOK to A
-                receive TOK from A
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to Side[1]
-                receive TOK from Side[1]
-                send TOK to Side[2]
-                done: skip
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
+                done: send TOK to Side[2]
             } or {
                 send TOK to Side[1]
-                receive TOK from Side[1]
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to A
-                receive TOK from A
+                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to Side[2]
             }
         }
@@ -122,8 +112,9 @@ actor C {
 }
 
 specs {
+    FinishingProperty;
     MsgDeliveredProperty;
     ValidityProperty;
     // Initiator ends only after all other actors ended
-    ltl Correctness: "A.ACTOR_END -> (Side[1].ACTOR_END && C.ACTOR_END && Side[2].ACTOR_END)";
+    ltl Correctness: "G (A.ACTOR_END -> (Side[1].ACTOR_END && C.ACTOR_END && Side[2].ACTOR_END))";
 }

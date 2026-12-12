@@ -15,21 +15,17 @@ class PlusCal extends TargetTranslator {
   override def getFinishingProperty: String =
     if (!isPropEnabled("FinishingProperty") || finishedProperties.isEmpty) ""
     else s"FinishingProperty == <>(${finishedProperties.mkString(s"\n$and ")})"
-  private var deliveryObservers: List[String] = Nil
-  private def observerKey(queue: String, msg: String): String =
-    s"${getChannelName(queue)}_${getMsgName(msg)}"
-
   override def getMsgDeliveredProperty: String =
     if !isPropEnabled("MsgDeliveredProperty") then ""
+    else if channels.isEmpty then "MsgDeliveredProperty == TRUE"
     else
-      val clauses = deliveryObservers.map(key => s"(send_$key ~> recv_$key)")
-      "MsgDeliveredProperty == " + (if clauses.isEmpty then "TRUE" else clauses.mkString(s"\n$and "))
-
-  private def recordDelivery(direction: String, queue: String, msg: String): String =
-    if deliveryObservers.isEmpty then "" else s"${direction}_${observerKey(queue, msg)} := TRUE; "
+      // TLC expands the temporal quantifier over a constant set of queue names
+      val queues = channels.map(q => "\"" + q + "\"").mkString("{", ", ", "}")
+      raw"""MsgDeliveredProperty == \A q \in $queues : ([]<>(channels[q] = <<>>)) \/ ([]<>(<<Len(channels'[q]) < Len(channels[q])>>_channels))"""
 
   override def getValidityProperty: String =
     if (!isPropEnabled("ValidityProperty") || finishedProperties.isEmpty) ""
+    else if channels.isEmpty then "ValidityProperty == TRUE"
     else
       val sb = new StringBuilder()
       sb.append(s"ValidityProperty == []((${finishedProperties.mkString(s"\n$and ")}) => (")
@@ -74,6 +70,7 @@ class PlusCal extends TargetTranslator {
   override def translate(actors: mutable.Map[String, mutable.Map[Int, IRInstruction]]): String = {
     val sb = new StringBuilder()
     indexInstructions(actors)
+    finishedProperties = Nil
 
     val path = Paths.get(getOutputFile)
     val fileNameWithExt = path.getFileName.toString
@@ -85,15 +82,8 @@ class PlusCal extends TargetTranslator {
     sb.append("variables\n")
     val channelMessages = collectChannelMessages(actors.values.flatMap(_.values))
     channels = channelMessages.map((q, _) => getChannelName(q)).distinct
-    deliveryObservers =
-      if isPropEnabled("MsgDeliveredProperty") then channelMessages.map(observerKey)
-      else Nil
     val qInit = if channels.isEmpty then "<<>>" else channels.map(q => s"$q |-> <<>>").mkString("[ ", ", ", " ]")
-    sb.append(s"${indent}channels = $qInit")
-    deliveryObservers.foreach { key =>
-      sb.append(s",\n${indent}send_$key = FALSE, recv_$key = FALSE")
-    }
-    sb.append(";\n\n")
+    sb.append(s"${indent}channels = $qInit;\n\n")
 
     actors.keys.toSeq.sorted.foreach { actorName =>
       sb.append(translateActor(actorName, actors(actorName)))
@@ -121,13 +111,15 @@ class PlusCal extends TargetTranslator {
 
   private def translateActor(name: String, instructions: mutable.Map[Int, IRInstruction]): String = {
     val sb = new StringBuilder()
+    val sequential = instructions.valuesIterator.filterNot(isParallel).toList.sortBy(_.id)
     val resets = resetsByExit(instructions.values)
     def resetScope(exit: Int): String =
       resets.getOrElse(exit, Nil).map { (variable, initial) => s"$variable := $initial; " }.mkString
     sb.append(processDecl(name) + "\n")
     sb.append("variables\n")
     // Declare finishing variable for current actor
-    sb.append(indent + s"${name}_finished = FALSE,\n")
+    val initiallyFinished = sequential.headOption.forall(_.isInstanceOf[IREnd])
+    sb.append(indent + s"${name}_finished = ${if initiallyFinished then "TRUE" else "FALSE"},\n")
     // Declare loop guards
     val guardVars = collectGuardVars(instructions.values)
     guardVars.foreach { (v, n) =>
@@ -153,7 +145,7 @@ class PlusCal extends TargetTranslator {
     def receive(queueName: String, msg: String, depth: Int): Unit = {
       val q = queue(queueName)
       line(depth, s"""await Len($q) > 0 $and Head($q) = "${getMsgName(msg)}";""")
-      line(depth, s"${recordDelivery("recv", queueName, msg)}$q := Tail($q);")
+      line(depth, s"$q := Tail($q);")
     }
 
     def alternatives[A](options: List[A], depth: Int)(emit: (A, Int) => Unit): Unit = options match {
@@ -168,21 +160,23 @@ class PlusCal extends TargetTranslator {
         line(depth, "end either;")
     }
 
-    val ordered = instructions.values.toList.sortBy(_.id)
-    val sequential = ordered.filterNot(isParallel)
     def instruction(i: IRInstruction, depth: Int, arm: Option[(IRParallelExec, Int)] = None): Unit = {
-      def advance(target: Int): String = arm match {
-        case Some((block, branch)) =>
-          val label = if target == block.breakExit then instructionLabel(name, target) else dispatchLabel(name, block.id)
-          s"${branchVariable(name, block.id, branch)} := $target; goto $label;"
-        case None => s"goto ${instructionLabel(name, target)};"
+      def advance(target: Int): String = {
+        val next = instructions(target)
+        val finish = if next.isInstanceOf[IREnd] && !isParallel(next) then s"${name}_finished := TRUE; " else ""
+        arm match {
+          case Some((block, branch)) =>
+            val label = if target == block.breakExit then instructionLabel(name, target) else dispatchLabel(name, block.id)
+            s"$finish${branchVariable(name, block.id, branch)} := $target; goto $label;"
+          case None => s"${finish}goto ${instructionLabel(name, target)};"
+        }
       }
 
       i match {
         case p: IRQueuePush =>
           val q = queue(p.queueName)
           line(depth, s"""await Len($q) < $channelSizeLimit; $q := Append($q, "${getMsgName(p.msg)}");""")
-          line(depth, recordDelivery("send", p.queueName, p.msg) + advance(p.next))
+          line(depth, advance(p.next))
 
         case p: IRQueuePop =>
           receive(p.queueName, p.msg, depth)
@@ -247,12 +241,14 @@ class PlusCal extends TargetTranslator {
                   }
                 }
                 if finished.nonEmpty then line(d, s"await ${finished.mkString(s" $and ")};")
-                line(d, resetScope(p.breakExit) + s"goto ${instructionLabel(name, p.breakExit)};")
+                line(d, resetScope(p.breakExit) + advance(p.breakExit))
             }
           }
 
         case _: IRParallelEnd => () // Branches at an end wait for the join
-        case _: IREnd => line(depth, s"goto L_END_ACTOR_$name;")
+        case _: IREnd =>
+          if arm.nonEmpty then line(depth, s"${name}_finished := TRUE;")
+          line(depth, "goto Done;")
       }
     }
 
@@ -261,8 +257,7 @@ class PlusCal extends TargetTranslator {
       instruction(i, 1)
     }
 
-    sb.append(s"L_END_ACTOR_$name:\n")
-    sb.append(indent + s"${name}_finished := TRUE;\n")
+    if sequential.isEmpty then sb.append(s"L_END_ACTOR_$name:\n${indent}goto Done;\n")
     finishedProperties = finishedProperties :+ s"(${name}_finished = TRUE)"
     sb.append("end process;\n\n")
     sb.toString()

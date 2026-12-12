@@ -42,7 +42,9 @@ Neighbours == [n \in Nodes |->
     send_token:
       Send(self, target, "TOK");
     await_return:
-      Receive(self, target, "TOK");
+      with (src \in Neighbours[self]) {
+        Receive(self, src, "TOK");
+      };
     };
   return_to_parent:
     if (self # "A") {
@@ -53,4 +55,14 @@ Neighbours == [n \in Nodes |->
     skip;
   }
 } *)
+
+FinishingProperty == <> (\A n \in Nodes : pc[n] = "Done")
+
+Correctness == [] (pc["A"] = "Done" => \A n \in Nodes \ {"A"} : pc[n] = "Done")
+
+ValidityProperty == [] ((\A n \in Nodes : pc[n] = "Done") => (\A e \in Links : q[e] = <<>>))
+
+MsgDeliveredProperty ==
+  \A e \in Links : ([]<>(q[e] = <<>>)) \/ ([]<>(<<Len(q'[e]) < Len(q[e])>>_q))
+
 =============================================================================

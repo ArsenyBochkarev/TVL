@@ -12,73 +12,64 @@ A-----C
 */
 
 // Initiator
+// After passing the token, a node accepts its next visit from any neighbor
 actor A {
     choose {
         // First is B
         send TOK to B
-        receive TOK from B
+        receive alts { TOK from B => TOK from C => TOK from D => { skip } }
         // Every graph edge should be traversed twice
         choose {
             // Next is C
             send TOK to C
-            receive TOK from C
+            receive alts { TOK from B => TOK from C => TOK from D => { skip } }
 
             // Last one is D
             send TOK to D
-            receive TOK from D
-            skip
         } or {
             // Next is D
             send TOK to D
-            receive TOK from D
+            receive alts { TOK from B => TOK from C => TOK from D => { skip } }
             // Last one is C
             send TOK to C
-            receive TOK from C
-            skip
         }
     } or {
         // First is C
         send TOK to C
-        receive TOK from C
+        receive alts { TOK from B => TOK from C => TOK from D => { skip } }
         choose {
             // Next is B
             send TOK to B
-            receive TOK from B
+            receive alts { TOK from B => TOK from C => TOK from D => { skip } }
             // Last one is D
             send TOK to D
-            receive TOK from D
-            skip
         } or {
             // Next is D
             send TOK to D
-            receive TOK from D
+            receive alts { TOK from B => TOK from C => TOK from D => { skip } }
             // Last one is B
             send TOK to B
-            receive TOK from B
-            skip
         }
     } or {
         // First is D
         send TOK to D
-        receive TOK from D
+        receive alts { TOK from B => TOK from C => TOK from D => { skip } }
         choose {
             // Next is B
             send TOK to B
-            receive TOK from B
+            receive alts { TOK from B => TOK from C => TOK from D => { skip } }
             // Last one is C
             send TOK to C
-            receive TOK from C
-            skip
         } or {
             // Next is C
             send TOK to C
-            receive TOK from C
+            receive alts { TOK from B => TOK from C => TOK from D => { skip } }
             // Last one is B
             send TOK to B
-            receive TOK from B
-            decide: skip
         }
     }
+    receive alts { TOK from B => TOK from C => TOK from D => { skip } }
+    decide: skip
 }
 
 actor B {
@@ -86,14 +77,14 @@ actor B {
         TOK from A => {
             // Receiving from A => parent is A
             send TOK to C
-            receive TOK from C
+            receive alts { TOK from A => TOK from C => { skip } }
             // Back to A
             send TOK to A
         }
         TOK from C => {
             // Receiving from C => parent is C
             send TOK to A
-            receive TOK from A
+            receive alts { TOK from A => TOK from C => { skip } }
             // Back to C
             send TOK to C
         }
@@ -105,12 +96,12 @@ actor D {
     receive alts {
         TOK from A => {
             send TOK to C
-            receive TOK from C
+            receive alts { TOK from A => TOK from C => { skip } }
             send TOK to A
         }
         TOK from C => {
             send TOK to A
-            receive TOK from A
+            receive alts { TOK from A => TOK from C => { skip } }
             send TOK to C
         }
     }
@@ -122,18 +113,18 @@ actor C {
             choose {
                 // B first
                 send TOK to B
-                receive TOK from B
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // D last
                 send TOK to D
-                receive TOK from D
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 send TOK to A
             } or {
                 // D first
                 send TOK to D
-                receive TOK from D
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // B last
                 send TOK to B
-                receive TOK from B
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // Return back
                 send TOK to A
             }
@@ -142,19 +133,19 @@ actor C {
             choose {
                 // A first
                 send TOK to A
-                receive TOK from A
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // D last
                 send TOK to D
-                receive TOK from D
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // Return back
                 send TOK to B
             } or {
                 // D first
                 send TOK to D
-                receive TOK from D
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // A last
                 send TOK to A
-                receive TOK from A
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // Return back
                 send TOK to B
             }
@@ -163,20 +154,19 @@ actor C {
             choose {
                 // A first
                 send TOK to A
-                receive TOK from A
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // B last
                 send TOK to B
-                receive TOK from B
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // Return back
-                send TOK to D
-                done: skip
+                done: send TOK to D
             } or {
                 // B first
                 send TOK to B
-                receive TOK from B
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // A last
                 send TOK to A
-                receive TOK from A
+                receive alts { TOK from A => TOK from B => TOK from D => { skip } }
                 // Return back
                 send TOK to D
             }
@@ -185,8 +175,9 @@ actor C {
 }
 
 specs {
+    FinishingProperty;
     MsgDeliveredProperty;
     ValidityProperty;
     // Initiator ends only after all other actors ended
-    ltl Correctness: "A.ACTOR_END -> (B.ACTOR_END && C.ACTOR_END && D.ACTOR_END)";
+    ltl Correctness: "G (A.ACTOR_END -> (B.ACTOR_END && C.ACTOR_END && D.ACTOR_END))";
 }

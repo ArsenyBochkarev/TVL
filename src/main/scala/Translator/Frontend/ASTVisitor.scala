@@ -26,6 +26,7 @@ class ASTVisitor(val debug: Boolean = false) {
   private def nextId(): Int = { pcCounter += 1; pcCounter }
   private val actorProcedures = mutable.Map[String, mutable.Map[Int, IRInstruction]]()
   def getIR: mutable.Map[String, mutable.Map[Int, IRInstruction]] = actorProcedures
+  private val branchExits = mutable.ArrayBuffer.empty[IRJump]
   // Instruction IDs after current break/parallel block
   private val breakStack = mutable.Stack[Int]()
 
@@ -41,6 +42,7 @@ class ASTVisitor(val debug: Boolean = false) {
       val startId = nextId()
       val endId = translateBlock(actorCtx.block(), name, startId)
       actorProcedures(name)(endId) = IREnd(endId, actorCtx.getStop.getLine, scheduler)
+      connectTerminalBranches(actorProcedures(name), endId)
     }
 
     ctx.module_def().spec_def().asScala.foreach { specCtx =>
@@ -127,6 +129,37 @@ class ASTVisitor(val debug: Boolean = false) {
     currentPc
   }
 
+  private def addBranchExit(actor: String, from: Int, line: Int, to: Int): Unit = {
+    val jump = IRJump(from, line, scheduler, to)
+    actorProcedures(actor)(from) = jump
+    branchExits += jump
+  }
+
+  private def connectTerminalBranches(instructions: mutable.Map[Int, IRInstruction], end: Int): Unit = {
+    // Nested branches emit their exits before the enclosing branch emits its own exit
+    val terminalExits = mutable.Set.empty[Int]
+    for (jump <- branchExits.reverseIterator if jump.target == end || terminalExits(jump.target)) terminalExits += jump.id
+    branchExits.clear()
+    if terminalExits.nonEmpty then
+      instructions --= terminalExits
+      def destination(id: Int): Int = if terminalExits(id) then end else id
+      instructions.mapValuesInPlace { (_, instruction) =>
+        instruction match {
+          case i: IRQueuePush => i.copy(next = destination(i.next))
+          case i: IRQueuePop => i.copy(next = destination(i.next))
+          case i: IRSkip => i.copy(next = destination(i.next))
+          case i: IRJump => i.copy(target = destination(i.target))
+          case i: IRJumpGuard => i.copy(next = destination(i.next), target = destination(i.target))
+          case i: IRChoice => i.copy(branches = i.branches.map(destination))
+          case i: IRBranch => i.copy(cases = i.cases.map(c => c.copy(bodyStart = destination(c.bodyStart))),
+            otherwise = i.otherwise.map(destination))
+          case i: IRParallelExec => i.copy(branches = i.branches.map(destination), breakExit = destination(i.breakExit))
+          case i: IRParallelEnd => i.copy(joinPc = destination(i.joinPc))
+          case i: IREnd => i
+        }
+      }
+  }
+
   private def translateStatement(ctx: StatementContext, actor: String, currentPc: Int): Int = {
     val nextPc = nextId()
 
@@ -158,8 +191,7 @@ class ASTVisitor(val debug: Boolean = false) {
         val qName = getQueueName(actor, header.actor_name().getText)
         val bodyStart = nextId()
         val bodyEnd = translateBlock(c.block(), actor, bodyStart)
-        val jumpInstr = IRJump(bodyEnd, rAlts.getStart.getLine, scheduler, exitPc)
-        actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(bodyEnd, jumpInstr)
+        addBranchExit(actor, bodyEnd, rAlts.getStart.getLine, exitPc)
         val msgName = header.msg_name().getText
         receiveMap.getOrElseUpdate(actor, mutable.Map.empty[String, Int]).update(msgName, bodyStart)
         QueueCondition(qName, msgName, bodyStart)
@@ -169,8 +201,7 @@ class ASTVisitor(val debug: Boolean = false) {
         val otherwiseCase = rAlts.otherwise_case()
         val otherwiseBodyStart = nextId()
         val otherwiseBodyEnd = translateBlock(otherwiseCase.block(), actor, otherwiseBodyStart)
-        val jumpInstr = IRJump(otherwiseBodyEnd, otherwiseCase.getStart.getLine, scheduler, exitPc)
-        actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(otherwiseBodyEnd, jumpInstr)
+        addBranchExit(actor, otherwiseBodyEnd, otherwiseCase.getStart.getLine, exitPc)
         Some(otherwiseBodyStart)
       } else {
         None
@@ -193,8 +224,7 @@ class ASTVisitor(val debug: Boolean = false) {
 
       branches.zip(branchStarts).foreach { (branch, start) =>
         val end = translateBlock(branch, actor, start)
-        val jumpInstr = IRJump(end, chooseStmt.getStart.getLine, scheduler, afterChoice)
-        actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(end, jumpInstr)
+        addBranchExit(actor, end, chooseStmt.getStart.getLine, afterChoice)
       }
       afterChoice
     }
