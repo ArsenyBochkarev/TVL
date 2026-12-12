@@ -67,11 +67,11 @@ All the rules below attempt to apply nondeterministically at each state of the c
 5. Loop
     - "Infinite" loop:
       - Wait for `break` to exit
-      - On first entering the loop body, it is saved as a parameter in `repeat`. All subsequent loop iterations use the saved parameter. The bracketed forms denote this parameter during execution and are not part of the source language syntax.
+      - On first entering the loop body, it is saved as a parameter in `repeat`. All subsequent loop iterations use the saved parameter. The bracketed forms denote this parameter during execution. At entry, `repeat { P_0 }` denotes `repeat [P_0] { P_0 }`. For `N > 0`, `repeat N { P_0 }` likewise denotes `repeat [P_0] N { P_0 }`. This also covers a body that is empty or starts with `break`.
       - ```
           <{A, P_0} ∪ T, Q> --> <{A, P_1 } ∪ T, Q'>     # Internal computation step from P_0 to P_1
           ————————————————————————————————————————————————————————————————————————————————————————————————————————————
-          <{A, repeat { P_0 }; P} ∪ T, Q> --> <{A, repeat [P_0] { P_1 }; P} ∪ T, Q>
+          <{A, repeat { P_0 }; P} ∪ T, Q> --> <{A, repeat [P_0] { P_1 }; P} ∪ T, Q'>
         ```
       - The original body parameter is preserved during the computation step in the body
       - ```
@@ -79,7 +79,7 @@ All the rules below attempt to apply nondeterministically at each state of the c
             ————————————————————————————————————————————————————————————————————————————————————————————————————————————
             <{A, repeat [P_0] { P_1 }; P} ∪ T, Q> --> <{A, repeat [P_0] { P_2 }; P} ∪ T, Q'>
         ```
-      - Restart the loop, taking the body from the parameter: `<{A, repeat [P] { ε }; P} ∪ T, Q> --> <{A, repeat [P] { P }; P} ∪ T, Q>`
+      - Restart the loop, taking the body from the parameter: `<{A, repeat [P_0] { ε }; P} ∪ T, Q> --> <{A, repeat [P_0] { P_0 }; P} ∪ T, Q>`
    - Finite loop:
       - Similar to the previous variant, but with a counter
       - The source count is a nonnegative integer. In `repeat [P_0] N { P_1 }`, `N > 0` counts remaining iterations including the current one. Body steps preserve it, and only completing an iteration decreases it.
@@ -88,19 +88,17 @@ All the rules below attempt to apply nondeterministically at each state of the c
       - ```
             N > 0   <{A, P_0} ∪ T, Q> --> <{A, P_1 } ∪ T, Q'>     # Internal computation step from P_0 to P_1
             ————————————————————————————————————————————————————————————————————————————————————————————————————————————
-            <{A, repeat N { P_0 }; P} ∪ T, Q> --> <{A, repeat [P_0] N { P_1 }; P} ∪ T, Q>
+            <{A, repeat N { P_0 }; P} ∪ T, Q> --> <{A, repeat [P_0] N { P_1 }; P} ∪ T, Q'>
         ```
-      - An iteration with several repetitions remaining (the parameter is preserved):
+      - A step within any active iteration preserves the saved body and count.
       - ```
             N > 0   <{A, P_1} ∪ T, Q> --> <{A, P_2} ∪ T, Q'>     # Internal computation step from P_1 to P_2
             ————————————————————————————————————————————————————————————————————————————————————————————————————————————
-            <{A, repeat [P_0] N { P_1 }; P} ∪ T, Q> --> <{A, repeat [P_0] N { P_1 }; P} ∪ T, Q'>
+            <{A, repeat [P_0] N { P_1 }; P} ∪ T, Q> --> <{A, repeat [P_0] N { P_2 }; P} ∪ T, Q'>
         ```
       - Entering a loop with zero requested iterations is semantically equivalent to `skip`:
       - ```
-            N == 0
-            ————————————————————————————————————————————————————————————————————————————————————————————————————————————
-            <{A, repeat [P_0] N { ε }; P} ∪ T, Q> --> <{A, P} ∪ T, Q>
+            <{A, repeat 0 { P_0 }; P} ∪ T, Q> --> <{A, P} ∪ T, Q>
         ```
       - On completing an iteration, restore the saved body, or exit after the last iteration:
       - ```
@@ -113,9 +111,9 @@ All the rules below attempt to apply nondeterministically at each state of the c
       - Should ensure exit from the loop without executing code after itself
       - Exits the nearest enclosing `repeat` or `parallel`. The constructs `choose` and `receive alts` do not introduce a scope for `break`. A `break` without either enclosing construct is invalid and has no step.
       - ```
-            N > 1
+            N > 0
             ————————————————————————————————————————————————————————————————————————————————————————————————————————————
-            <{A, repeat [P_1] N { break; P_2 }; P} ∪ T, Q> --> <{A, P} ∪ T, Q>`
+            <{A, repeat [P_1] N { break; P_2 }; P} ∪ T, Q> --> <{A, P} ∪ T, Q>
         ```
       - `<{A, repeat [P_1] { break; P_2 }; P} ∪ T, Q> --> <{A, P} ∪ T, Q>`
 6. Parallelism

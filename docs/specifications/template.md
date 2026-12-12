@@ -20,7 +20,7 @@ Temporal formula: conjunction of `F(actor_N_finished == TRUE)` for all actors.
 ##### Validity property
 Exact name: **`ValidityProperty`**.
 
-If the protocol terminates, all channels must be empty.
+Whenever all actors have finished, every queue must be empty.
 
 Temporal formula: conjunction of `F(actor_i_finished -> channel_k_empty)` for all actors.
 
@@ -29,5 +29,5 @@ Exact name: **`MsgDeliveredProperty`**.
 
 Message delivery guarantee.
 
-Temporal formula: conjunction of `G(sent_i -> F rcvd_i)` for all messages.
+Temporal formula: conjunction of `G(sent_i -> F rcvd_i)` for all messages (including copies).
 

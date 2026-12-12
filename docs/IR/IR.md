@@ -85,7 +85,7 @@ The base element is the `IRInstruction` class. Each instruction contains its id,
 *   **Description**: The terminating instruction of an actor's procedure.
 *   **Operands**: None.
 *   **Result**: Termination of the actor's execution.
-*   **Semantics**: Marks the successful completion of the actor's code execution. Targets should set the completion flag here(e.g. `actor_finished = true`).
+*   **Semantics**: An actor is finished as soon as its control reaches `IREnd`. A transition to `IREnd` makes `ACTOR_END` true in the same step as the instruction's effects. An actor that starts at `IREnd` is finished in the initial state.
 
 ## Type System
 The IR type system is restricted to distributed system entities:
@@ -107,7 +107,7 @@ The IR type system is restricted to distributed system entities:
 The following verification and correctness invariants apply within the IR:
 *   **Queue sizes**: `IRQueuePush` is enabled only while the destination queue contains fewer than `MAX_QUEUE_SIZE` messages. At capacity zero every send is blocked, even if the receiver is ready.
 *   **`parallel` nesting**: In accordance with the language semantics, a `parallel` instruction inside another `parallel` construct is **forbidden**. The `scheduler` attribute does not support a stack of concurrency scopes; it only stores a flat tuple for the current block.
-*   **Parallel scheduling**: On entry to `IRParallelExec`, each branch starts at its first instruction ID. One dispatch step checks the selected instruction's guard, applies its queue or control effect, and advances its branch position atomically. Sends require free capacity. Receives require a matching FIFO head. The fallback in `IRBranch` is enabled exactly when all message alternatives are disabled. A label inside the block denotes the corresponding branch position while this invocation is active.
+*   **Parallel scheduling**: On entry to `IRParallelExec`, each branch starts at its first instruction ID. One dispatch step checks the selected instruction's guard, applies its queue or control effect, and advances its branch position atomically. Sends require free capacity. Receives require a matching queue head. If `IRBranch` has an `otherwise` branch, it is enabled exactly when no message alternative matches the head of its queue. A label inside the block denotes the corresponding branch position while this invocation is active.
 
 ## `.tvir` text format
 ### Structure

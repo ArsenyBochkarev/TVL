@@ -77,7 +77,7 @@ ready: start_label: send Token to Receiver;
 ```
 Both labels in this example refer to the same send. A label with no following statement in its block is an error.
 
-`ACTOR_END` is reserved for actor termination. A property can refer to this position as `Actor.ACTOR_END`.
+`ACTOR_END` is reserved for actor termination. `Actor.ACTOR_END` becomes true in the step that completes the actor's last command and stays true. For an actor with an empty body it is true from the initial state.
 
 Some labels' names can be used to construct a template-based specifications, see [label-based.md](../specifications/label-based.md) document.
 
