@@ -207,7 +207,7 @@ class ASTVisitor(val debug: Boolean = false) {
 
       breakStack.push(afterLoop)
 
-      if (r.NUMBER() != null) {
+      if (r.index_expr() != null) {
         // Countable loop
         val guardCheckPc = loopStart
         val bodyStart = nextId()
@@ -217,7 +217,7 @@ class ASTVisitor(val debug: Boolean = false) {
         actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(bodyEnd, loopBackInstr)
 
         val guardVar = getGuardVarName(guardCheckPc, actor)
-        val iterations = r.NUMBER().getText.toInt // TODO: throw proper error here if no Int was detected
+        val iterations = r.index_expr().getText.toInt
         val jumpGuardInstr = IRJumpGuard(guardCheckPc, r.getStart.getLine, scheduler, afterLoop, guardVar, bodyStart, iterations)
         actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(guardCheckPc, jumpGuardInstr)
       } else {

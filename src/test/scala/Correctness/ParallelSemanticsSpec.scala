@@ -14,12 +14,11 @@ class ParallelSemanticsSpec extends AnyFunSuite {
   private val source =
     """module Handshake
       |actor A {
-      |  send First to A
-      |  parallel { receive Ack from B } and { send Req to B }
-      |       and { send Second to A } and { receive First from A }
-      |  receive Second from A
+      |  send First to B
+      |  parallel { receive Ack from B } and { send Second to B } and { send Req to Gate }
       |}
-      |actor B { receive Req from A; send Ack to A }
+      |actor Gate { receive Req from A; send Open to B }
+      |actor B { receive Open from Gate; receive First from A; send Ack to A; receive Second from A }
       |actor C {
       |  parallel { receive Missing from A } and { receive Missing from B }
       |  escaped: skip

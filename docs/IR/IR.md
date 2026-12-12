@@ -16,7 +16,7 @@ The base element is the `IRInstruction` class. Each instruction contains its id,
     *   `qName` (String): Name of the destination queue (channel).
     *   `msgName` (String): Name of the message being sent.
 *   **Result**: Transition to `next`.
-*   **Semantics**: Places the `msgName` message at the end of the `qName` queue.
+*   **Semantics**: Places the `msgName` message at the end of the `qName` queue. The sender and receiver in `Q[receiver][sender]` must be distinct.
 
 ### `IRQueuePop` (Message Receiving)
 *   **Description**: Extracts a specific message from a queue.

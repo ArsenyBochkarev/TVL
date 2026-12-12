@@ -247,6 +247,14 @@ object MacroExpansion {
       case s: Send_stmtContext => emitTransfers(s.getStart, s.NUMBER(), s.msg_name(), s.TO(), s.actor_name(), scope)
       case r: Receive_stmtContext => emitTransfers(r.getStart, r.NUMBER(), r.msg_name(), r.FROM(), r.actor_name(), scope)
       case alts: Receive_alts_stmtContext => emitAlts(alts, scope)
+      case r: Repeat_stmtContext if r.index_expr() != null =>
+        val expr = r.index_expr()
+        val count = evaluate(expr, scope.bindings)
+        if count < 0 then fail(expr.getStart, s"repeat count must be nonnegative (got $count)")
+        if !count.isValidInt then fail(expr.getStart, s"repeat count exceeds ${Int.MaxValue}")
+        emit(r.getStart)
+        emitAs(expr.getStart, TVLParser.NUMBER, count.toString)
+        visit(r.block(), scope)
       case ref: Actor_nameContext => emitName(ref.getStart, actorName(ref, scope))
       case term: TerminalNode => emit(term.getSymbol)
       case _ => children(node).foreach(visit(_, scope))
@@ -267,8 +275,9 @@ object MacroExpansion {
                               peer: Actor_nameContext, scope: Scope): Unit = {
       val msgName = message(msg, scope)
       val slot = peer.index_slot()
+      val sending = keyword.getType == TVLParser.SEND
       val peers =
-        if keyword.getType == TVLParser.SEND && ranged(slot) then
+        if sending && ranged(slot) then
           if slot.binder != null then fail(slot.getStart, "a send destination range has no index binder")
           val bounds = range(slot, scope)
           val f = family(peer)
@@ -282,6 +291,8 @@ object MacroExpansion {
       if !peers.hasNext then emitAs(keyword, TVLParser.SKIP_RULE, "skip")
       peers.foreach { name =>
         if repetitions == 0 then emitAs(keyword, TVLParser.SKIP_RULE, "skip")
+        else if sending && name == scope.actor then
+          fail(peer.getStart, "an actor cannot send a message to itself")
         else for _ <- 0 until repetitions do
           emit(keyword)
           emitName(msg.getStart, msgName)

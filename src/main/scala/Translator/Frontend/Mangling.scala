@@ -43,6 +43,8 @@ object Mangling:
 
   def displayText(text: String): String = encoded.replaceAllIn(text, m => display(m.matched))
 
+  val queueEndpoints = """Q\[([a-zA-Z_0-9]+)\]\[([a-zA-Z_0-9]+)\]""".r
+
   /** Q_A_B is unambiguous for two plain, underscore-free endpoints */
   def channel(receiver: String, sender: String): String =
     if List(receiver, sender).exists(s => s.contains('_') || s.contains(prefix)) then

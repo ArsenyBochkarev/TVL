@@ -25,7 +25,7 @@ Each actor is a tuple `(S, S0, L, T, F)`, where:
   - Transition variants:
     - Send:
       - `s` = `send M to B; s'`
-      - `cond` = `Q == Q_other ∪ Q[B][A]   |Q[B][A]| < MAX_QUEUE_SIZE   Q[B][A] == Q_b_a`
+      - `cond` = `A != B   Q == Q_other ∪ Q[B][A]   |Q[B][A]| < MAX_QUEUE_SIZE   Q[B][A] == Q_b_a`
       - `effect` = `Q := Q_other ∪ Q[B][A](Q_b_a <- Q_b_a :: M)` (added message `M` to the end)
       - `n` = `s'`
     - Receive:

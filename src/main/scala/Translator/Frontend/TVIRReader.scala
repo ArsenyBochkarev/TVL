@@ -83,7 +83,13 @@ object TVIRReader {
     def sched: (Int, Int) = tuple2(args(2), lineNo)
 
     name match {
-      case "IRQueuePush" => argc(6); IRQueuePush(a(0), a(1), sched, a(3), strArg(args(4), lineNo), strArg(args(5), lineNo))
+      case "IRQueuePush" =>
+        argc(6)
+        val queue = strArg(args(4), lineNo)
+        queue match
+          case Mangling.queueEndpoints(receiver, sender) if receiver == sender =>
+            fail(lineNo, s"actor ${Mangling.display(sender)} cannot send a message to itself")
+          case _ => IRQueuePush(a(0), a(1), sched, a(3), queue, strArg(args(5), lineNo))
       case "IRQueuePop" => argc(6); IRQueuePop(a(0), a(1), sched, a(3), strArg(args(4), lineNo), strArg(args(5), lineNo))
       case "IRJump" => argc(4); IRJump(a(0), a(1), sched, a(3))
       case "IRJumpGuard" =>

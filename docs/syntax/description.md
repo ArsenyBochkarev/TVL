@@ -47,11 +47,11 @@ Indices are evaluated during expansion. Expressions support parentheses, unary `
 
 Both bounds must evaluate to nonnegative integers when declaring or addressing a non-cyclic family. The same rule applies to message ranges in receive alternatives, including empty ranges.
 
-By default, an address outside the declared interval is an error. To enable wraparound, place `cyclic` after the upper bound, inside the brackets. In the common body, references to individual members of the same family then wrap at both ends. For example, in the ring above `R[i+1]` at `i = 3` denotes `R[1]`. References from another family, a specialization, a standalone actor or a specification are checked against the declared bounds.
+By default, an address outside the declared interval is an error. To enable wraparound, place `cyclic` after the upper bound, inside the brackets. In the common body, references to individual members of the same family then wrap at both ends. For example, in the ring above `R[i+1]` at `i = 3` denotes `R[1]`. References from another family, a specialization, a standalone actor or a specification are checked against the declared bounds. Nonempty destination ranges must fit inside the addressed family even when it is cyclic.
 
 ### Indexed messages
 
-`Token[2]` names a message token. Its identity is the base name and the integer index. Every occurrence denotes the same token in a send, receive or receive alternative, whichever actor sends or receives it. `Token`, `Token[1]` and `Token[2]` are three distinct tokens. In an actors family, `send Token[i+1] to R[i]` computes the message index and the receiver independently.
+`Token[2]` names a message token. Its identity is the base name and the integer index. Every occurrence denotes the same token in a send, receive or receive alternative, whichever actor sends or receives it. `Token`, `Token[1]` and `Token[2]` are three distinct tokens. In family `S`, `send Token[i+1] to R[i]` computes the token index and addresses the corresponding member of a separate family `R`.
 
 ### `specs`
 A dedicated block to define verification properties. Supports user-defined `ltl` and `ctl` formulas, as well as template properties (e.g., `FinishingProperty`).
@@ -67,7 +67,7 @@ For a detailed description of specifications see [specifications](../specificati
 ### Labels
 Labels name positions in an actor's execution for use in verification properties. Each label refers to the next statement in the same block after expansion. Within each actor, every label name must be unique across all blocks and branches. The name includes any indices added during expansion, so `seen[1]` and `seen[2]` are distinct labels. Different actors, including different members of a family, can reuse the same label name.
 ```
-ready: start_label: send Msg to Receiver;
+ready: start_label: send Token to Receiver;
 ```
 Both labels in this example refer to the same send. A label with no following statement in its block is an error.
 
@@ -76,13 +76,15 @@ Both labels in this example refer to the same send. A label with no following st
 Some labels' names can be used to construct a template-based specifications, see [label-based.md](../specifications/label-based.md) document.
 
 ### `send`
-Asynchronously sends a message (which acts as a simple token without payload) to the target actor's message queue. A send with a positive count is a macro that expands into that many consecutive `send` statements. Other actors can run between them. A count of zero expands to one `skip`.
+Asynchronously sends a message (which acts as a simple token without payload) to the target actor's message queue. A send with a positive count is a macro that expands into that many consecutive `send` statements. Other actors can run between them. A count of zero expands to one `skip`. Each primitive send must address a different actor.
 ```
-send Msg to Receiver;
-send 3 Msg to Receiver; // Sends 'Msg' 3 times sequentially
+send Token to Receiver;
+send 3 Token to Receiver; // Sends 'Token' 3 times sequentially
 ```
 
-In the common body of an actor family, `send Msg to R[lo..hi]` visits each recipient in ascending order, including both endpoints. For example, `send 2 Echo to R[1..3]` expands to two sends to `R[1]`, then two to `R[2]`, then two to `R[3]`. With a count of zero, each recipient contributes one `skip`. Every recipient must exist. A label before the send refers to the first expanded statement.
+In the common body of an actor family, `send Token to R[lo..hi]` visits each recipient in ascending order, including both endpoints. For example, `send 2 Token to R[1..3]` expands to two sends to `R[1]`, then two to `R[2]`, then two to `R[3]`. Every recipient must exist. If a positive-count range includes the sending actor, the translator rejects the whole statement. With a count of zero, each recipient contributes one `skip`, including the sender. A label before the send refers to the first expanded statement.
+
+The message index and both bounds can use indices in scope. For example, in family `S`, `send Token[2*i] to R[i..i+1]` at `i = 2` sends `Token[4]` to `R[2]` and then to `R[3]`. To send to every other member of `actors [i in 1..4] R`, use `send Token to R[1..i-1]` followed by `send Token to R[i+1..4]`.
 
 If `lo > hi`, the send expands to exactly one `skip`, including when the count is zero. Any labels on the send refer to this `skip`, even at the end of a block.
 
@@ -114,26 +116,26 @@ Consecutive headers ending in `=>` can share an instruction block. This macro is
 ```
 actor Receiver {
     waiting: receive alts {
-        Ping from Sender =>
-        Pong from Sender => { reply: send Ack to Sender }
+        TokenPing from Sender =>
+        TokenPong from Sender => { reply: send Token to Sender }
         otherwise => { skip }
     }
 }
 ```
 
-`Receiver.waiting` names the receive itself. In a verification formula, `Receiver.reply[1]` names the send after `Ping` and `Receiver.reply[2]` the send after `Pong`. Header positions start at 1 within each group. A single-header group adds no position index.
+`Receiver.waiting` names the receive itself. In a verification formula, `Receiver.reply[1]` names the send after `TokenPing` and `Receiver.reply[2]` the send after `TokenPong`. Header positions start at 1 within each group. A single-header group adds no position index.
 
-In the common body of a family, a branch can bind an index on its message, its sender, or both. For a family declared as `actors [i in 1..4] R`, the following branch has four alternatives. For each value of `j`, it accepts `Vote[j]` from either of the two senders, then forwards that token to `R[i]`.
+In the common body of a family, a branch can bind an index on its message, its sender, or both. For a family declared as `actors [i in 1..4] R`, the following branch has four alternatives. For each value of `j`, it accepts `Token[j]` from either of the two senders, then forwards that token to `Collector[i]` in a separate family.
 
 ```
 receive alts {
-    Vote[j in 1..2] from R[k in 3..4] => {
-        seen: send Vote[j] to R[i]
+    Token[j in 1..2] from R[k in 3..4] => {
+        seen: send Token[j] to Collector[i]
     }
 }
 ```
 
-An index bound on either the message or the sender can be used in both fields and in that branch's body. For example, `Vote[j] from R[j in 1..4]` accepts each token only from its correspondingly numbered sender. A nested branch can use the enclosing indices. Sibling branches may reuse an index name. Rebinding an index that is already in scope is an error.
+An index bound on either the message or the sender can be used in both fields and in that branch's body. For example, `Token[j] from R[j in 1..4]` accepts each token only from its correspondingly numbered sender. A nested branch can use the enclosing indices. Sibling branches may reuse an index name. Rebinding an index that is already in scope is an error.
 
 Grouped headers bind their indices independently. Each copy of the shared block can use the indices of its own header and enclosing scopes. For example, if only the first header binds `j`, using `j` in the shared block is an error when the second header produces a copy.
 
@@ -156,23 +158,23 @@ For a grouped header, the header position comes before the message and sender in
 Nondeterministically selects one of the provided execution branches.
 ```
 choose {
-    send Success to Node;
+    send TokenSuccess to Node;
 } or {
-    send Failure to Node;
+    send TokenFailure to Node;
 }
 ```
 
 ### `repeat`
-With a nonnegative integer count, `repeat` executes the body that many times. Without a count, it repeats indefinitely until a `break`.
+The count in `repeat` is an integer expression evaluated during expansion. Its value must be between 0 and 2147483647 inclusive. For example, in `actors [i in 0..3] R { repeat i { send Token[i] to Sink } }`, the four actors send 0, 1, 2 and 3 messages respectively. Without a count, `repeat` runs until a `break`.
 ```
 // Infinite loop
 repeat {
-    send Ping to Node;
+    send Token to Node;
 }
 
 // Countable loop
 repeat 5 {
-    send Ping to Node;
+    send Token to Node;
 }
 ```
 
@@ -180,10 +182,10 @@ repeat 5 {
 The actor takes one step from any branch whose next instruction is enabled. A branch waiting to receive does not prevent a sibling from sending. If all unfinished branches are blocked, the actor waits until a step becomes available. The block completes when all branches finish or a branch executes a `break` that exits the block. Nested `parallel` blocks are forbidden.
 ```
 parallel {
-    send MsgA to Node1;
+    send TokenA to Node1;
     receive AckA from Node1;
 } and {
-    send MsgB to Node2;
+    send TokenB to Node2;
     receive AckB from Node2;
 }
 ```

@@ -25,7 +25,7 @@
   - Варианты переходов:
     - Send:
       - `s` = `send M to B; s'`
-      - `cond` = `Q == Q_other ∪ Q[B][A]   |Q[B][A]| < MAX_QUEUE_SIZE   Q[B][A] == Q_b_a`
+      - `cond` = `A != B   Q == Q_other ∪ Q[B][A]   |Q[B][A]| < MAX_QUEUE_SIZE   Q[B][A] == Q_b_a`
       - `effect` = `Q := Q_other ∪ Q[B][A](Q_b_a <- Q_b_a :: M)` (добавили в конец сообщение `M`)
       - `n` = `s'`
     - Receive:

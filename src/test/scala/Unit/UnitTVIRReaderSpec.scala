@@ -93,6 +93,9 @@ class UnitTVIRReaderSpec extends AnyFunSuite {
   bad("negative repeat count",
     "Actor: A\n  1: IRJumpGuard(1,2,(-1,-1),2,guard_A_1,1,-1)\n  2: IREnd(2,2,(-1,-1))\n",
     "repeat count must be nonnegative")
+  bad("send to the issuing actor",
+    "Actor: A\n  1: IRQueuePush(1,2,(-1,-1),2,Q[A][A],M)\n  2: IREnd(2,2,(-1,-1))\n",
+    "actor A cannot send a message to itself")
   bad("line id does not match constructor id",
     "Actor: A\n  5: IRJump(6,2,(-1,-1),8)\n",
     "does not match constructor id")

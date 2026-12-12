@@ -73,9 +73,8 @@ trait TargetTranslator:
   def formatLTL(name: String, formula: String): String
   def formatCTL(name: String, formula: String): String
 
-  private val queueEndpoints = """Q\[([a-zA-Z_0-9]+)\]\[([a-zA-Z_0-9]+)\]""".r
   def getChannelName(n: String): String = n match
-    case queueEndpoints(receiver, sender) => Mangling.channel(receiver, sender)
+    case Mangling.queueEndpoints(receiver, sender) => Mangling.channel(receiver, sender)
     case _ => n.replace("[", "_").replace("]", "").replaceAll("[^a-zA-Z0-9_]", "_")
   def getMsgName(m: String): String = s"MSG_$m"
   protected def collectChannelMessages(instrs: Iterable[IRInstruction]): List[(String, String)] =

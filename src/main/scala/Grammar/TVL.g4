@@ -68,8 +68,8 @@ otherwise_case: OTHERWISE '=>' block;
 choose_stmt: CHOOSE block (OR block)+;
 
 // repeat { ... }
-// repeat <number> { ... }
-repeat_stmt: REPEAT (NUMBER)? block;
+// repeat <index expression> { ... }
+repeat_stmt: REPEAT index_expr? block;
 break_stmt: BREAK;
 skip_stmt: SKIP_RULE;
 

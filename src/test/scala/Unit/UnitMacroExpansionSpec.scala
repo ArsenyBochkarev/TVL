@@ -85,20 +85,20 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     val source =
       """module Counts
         |actor A {
-        |    tx: send 3 M to A;
-        |    rx: receive 2 M from A;
-        |    send 1 N to A;
-        |    receive 1 N from A;
-        |    noSend: send 0 N to A;
-        |    noReceive: receive 0 N from A;
-        |}""".stripMargin
+        |    tx: send 3 M to B;
+        |    rx: receive 2 M from B;
+        |    send 1 N to B;
+        |    receive 1 N from B;
+        |    noSend: send 0 N to B;
+        |    noReceive: receive 0 N from B;
+        |} actor B {}""".stripMargin
     val expanded = assertExpansion(source,
       """module Counts actor A {
-        |    tx: send M to A; send M to A; send M to A
-        |    rx: receive M from A; receive M from A
-        |    send N to A; receive N from A
+        |    tx: send M to B; send M to B; send M to B
+        |    rx: receive M from B; receive M from B
+        |    send N to B; receive N from B
         |    noSend: skip; noReceive: skip
-        |}""".stripMargin)
+        |} actor B {}""".stripMargin)
     val items = expanded.module_def().actor_def(0).block().block_item().asScala
     assert(items.map(_.statement().getStart.getLine).toList == List(3, 3, 3, 4, 4, 5, 6, 7, 8))
   }
@@ -138,12 +138,13 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
 
   test("integer index evaluation supports signed bounds, precedence, truncation and grouping") {
     val explicit = Seq(-1, 0, 1).map { i =>
-      s"actor ${actor("A", i)} { send ${msg("T", i * 2 - 3)} to ${actor("A", i)} }"
+      val next = if i == 1 then -1 else i + 1
+      s"actor ${actor("A", i)} { send ${msg("T", i * 2 - 3)} to ${actor("A", next)} }"
     }
     assertExpansion(
       """module Math
         |actors [i in -1..+1 cyclic] A {
-        |    send T[-(7 / 3) + (-7 % 3) + i * 2] to A[(i+2)-2]
+        |    send T[-(7 / 3) + (-7 % 3) + i * 2] to A[(i+2)-1]
         |}""".stripMargin,
       "module Math " + explicit.mkString(" "))
   }
@@ -226,17 +227,17 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
   }
 
   test("grouped headers generate the same IR as explicit branches in ordinary and specialized actors") {
-    val grouped = """X from A => Y from A => { send 2 Ack to A; break }
-                    |X from A => Z from A => { break }
-                    |Done from A => { skip }
+    val grouped = """X from Peer => Y from Peer => { send 2 Ack to Peer; break }
+                    |X from Peer => Z from Peer => { break }
+                    |Done from Peer => { skip }
                     |otherwise => { skip }""".stripMargin
-    val explicit = """X from A => { send Ack to A; send Ack to A; break } Y from A => { send Ack to A; send Ack to A; break }
-                     |X from A => { break } Z from A => { break }
-                     |Done from A => { skip }
+    val explicit = """X from Peer => { send Ack to Peer; send Ack to Peer; break } Y from Peer => { send Ack to Peer; send Ack to Peer; break }
+                     |X from Peer => { break } Z from Peer => { break }
+                     |Done from Peer => { skip }
                      |otherwise => { skip }""".stripMargin
 
     for (actorDecl <- List("actor A", "actors [i in 1..1] R {} instance A of R[1]")) {
-      def source(branches: String) = s"module Group $actorDecl { repeat { receive alts { $branches } } }"
+      def source(branches: String) = s"module Group actor Peer {} $actorDecl { repeat { receive alts { $branches } } }"
       assert(compile(source(grouped)).ir == compile(source(explicit)).ir)
     }
   }
@@ -249,20 +250,20 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
         |    receive alts {
         |        Gone[j in 3..2] from R[i] =>
         |        M[j in 4..5] from R[k in 1..1] =>
-        |        N[j in 4..4] from R[i] => { seen: send Ack[j] to R[i] }
+        |        N[j in 4..4] from R[i] => { seen: send Ack[j] to Peer }
         |        S[h in 7..7] from R[i] => { solo: skip }
         |    }
-        |}""".stripMargin
+        |} actor Peer {}""".stripMargin
     assertExpansion(source,
       s"""module Groups
          |actor $receiver {
          |    receive alts {
-         |        ${msg("M", 4)} from $receiver => { ${label("seen", 2, 4, 1)}: send ${msg("Ack", 4)} to $receiver }
-         |        ${msg("M", 5)} from $receiver => { ${label("seen", 2, 5, 1)}: send ${msg("Ack", 5)} to $receiver }
-         |        ${msg("N", 4)} from $receiver => { ${label("seen", 3, 4)}: send ${msg("Ack", 4)} to $receiver }
+         |        ${msg("M", 4)} from $receiver => { ${label("seen", 2, 4, 1)}: send ${msg("Ack", 4)} to Peer }
+         |        ${msg("M", 5)} from $receiver => { ${label("seen", 2, 5, 1)}: send ${msg("Ack", 5)} to Peer }
+         |        ${msg("N", 4)} from $receiver => { ${label("seen", 3, 4)}: send ${msg("Ack", 4)} to Peer }
          |        ${msg("S", 7)} from $receiver => { ${label("solo", 7)}: skip }
          |    }
-         |}""".stripMargin)
+         |} actor Peer {}""".stripMargin)
   }
 
   test("nested groups in a standalone actor preserve source lines and resolve LTL and CTL label references") {
@@ -270,14 +271,15 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       """module Nested
         |actor A {
         |    wait: receive alts {
-        |        X from A =>
-        |        Y from A => {
+        |        X from Peer =>
+        |        Y from Peer => {
         |            receive alts {
-        |                P from A => Q from A => { seen: send Ack to A }
+        |                P from Peer => Q from Peer => { seen: send Ack to Peer }
         |            }
         |        }
         |    }
         |}
+        |actor Peer {}
         |specs {
         |    ltl First: "F A.seen[1][2]";
         |    ctl Last: "E[A.wait U A.seen[2][1]]";
@@ -303,10 +305,10 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     val source = """module Bindings actors [i in 1..1] A {
                    |    receive alts {
                    |        X[j in 1..2] from A[i] =>
-                   |        Y[k in 3..4] from A[i] => { send Ack[j] to A[i] }
+                   |        Y[k in 3..4] from A[i] => { send Ack[j] to Peer }
                    |    }
-                   |}""".stripMargin
-    assert(compile(source.replace("send Ack[j] to A[i]", "skip")).ir.contains(actor("A", 1)))
+                   |} actor Peer {}""".stripMargin
+    assert(compile(source.replace("send Ack[j] to Peer", "skip")).ir.contains(actor("A", 1)))
     val error = intercept[FrontendException](compile(source))
     assert(error.getMessage.contains("unbound index 'j'"), error.getMessage)
   }
@@ -340,7 +342,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     val source =
       """module Fanout
         |actors [i in 1..2] A {
-        |    first: send M to A[3-i..i]
+        |    first: send M to A[3-i..i-1]
         |    done: ready: receive M from A[2]
         |    last: send M to A[2..1]
         |}
@@ -350,7 +352,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assertExpansion(source,
       s"""module Fanout
          |actor $a1 { first: skip; done: ready: receive M from $a2; last: skip }
-         |actor $a2 { first: send M to $a1; send M to $a2; done: ready: receive M from $a2; last: skip }
+         |actor $a2 { first: send M to $a1; done: ready: receive M from $a2; last: skip }
          |""".stripMargin)
 
     val result = compile(source + """specs { ltl P: "F A[1].first"; }""")
@@ -372,7 +374,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
         |        receive alts {
         |            T[j in 1..2] from Head => {
         |                receive alts {
-        |                    U[k] from A[k in 1..2] => { seen: send T[j] to A[k] }
+        |                    U[k] from A[k in 1..2] => { seen: send T[j] to Head }
         |                }
         |            }
         |        }
@@ -609,11 +611,12 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
         |actors [i in 1..1] A {
         |    receive alts {
         |        T[j in 0..1] from A[i] => {
-        |            seen: send M to A[1..j]
+        |            seen: send M to B[1..j]
         |        }
         |        otherwise => { skip }
         |    }
         |}
+        |actors [k in 1..1] B {}
         |""".stripMargin
     val result = compile(source)
     val a = actor("A", 1)

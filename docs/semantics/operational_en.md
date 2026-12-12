@@ -21,9 +21,10 @@ An actor is enabled exactly when it has a step. Termination means all residual a
 All the rules below attempt to apply nondeterministically at each state of the configuration.
 
 1. Message sending
+    - It is checked that every primitive send has distinct sender and recipient actors
     - Message `M` is added to the tail of the message queue to actor `B` from actor `A`
     - ```
-		|Q[B][A]| < MAX_QUEUE_SIZE   Q[B][A] == Q_b_a
+		A != B   |Q[B][A]| < MAX_QUEUE_SIZE   Q[B][A] == Q_b_a
 		————————————————————————————————————————————————————————————————————————————————————————————————————————————
 	    <{A, send M to B; P} ∪ T, Q ∪ Q[B][A]> --> <{A, P} ∪ T, Q ∪ Q[B][A](Q_b_a <- Q_b_a :: M)> `
 	  ```
