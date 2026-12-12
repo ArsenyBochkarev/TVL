@@ -142,10 +142,42 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     }
     assertExpansion(
       """module Math
-        |actors [i in -1..+1] A {
+        |actors [i in -1..+1 cyclic] A {
         |    send T[-(7 / 3) + (-7 % 3) + i * 2] to A[(i+2)-2]
         |}""".stripMargin,
       "module Math " + explicit.mkString(" "))
+  }
+
+  test("negative bounds are rejected in non-cyclic actor ranges and message ranges") {
+    val cases = Seq(
+      "actors [i in -1..1] A {}",
+      "actors [i in 0..1-2] A {}",
+      "actors [i in 0..1] A { send M to A[0..i-1] }",
+      "actors [i in 0..1] A { receive alts { M from A[j in -1..0] => {} } }",
+      "actors [i in 0..1] A { receive alts { M[j in 0..i-1] from A[i] => {} N from A[i] => {} } }")
+    cases.foreach { declaration =>
+      withClue(declaration) {
+        val error = intercept[FrontendException](compile("module Bounds " + declaration))
+        assert(error.getMessage.contains("requires nonnegative bounds"), error.getMessage)
+      }
+    }
+  }
+
+  test("an actor range uses the addressed family's bounds") {
+    val a = actor("A", 0)
+    val left = actor("R", -1)
+    val right = actor("R", 0)
+    assertExpansion(
+      """module CrossFamily
+        |actors [i in 0..0] A { send M to R[-1..0] }
+        |actors [i in -1..0 cyclic] R {}
+        |""".stripMargin,
+      s"module CrossFamily actor $a { send M to $left; send M to $right } actor $left {} actor $right {}")
+  }
+
+  test("repeat accepts zero and rejects a negative count") {
+    compile("module Counts actor A { repeat 0 { skip } }")
+    intercept[FrontendException](compile("module Counts actor A { repeat -1 { skip } }"))
   }
 
   test("send ranges expand in numeric order and alternative ranges form one receive with scoped labels") {
@@ -386,7 +418,7 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
   test("CTL until preserves its brackets and resolves constant arithmetic against the specialized body") {
     val result = compile(
       """module Until
-        |actors [i in -1..1] A {
+        |actors [i in -1..1 cyclic] A {
         |    receive alts { T[j in 2..3] from Head => { seen: skip } }
         |}
         |instance Head of A[-1] { ready: skip }
@@ -490,6 +522,31 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     for (i <- 1 to 2) {
       assert(result.labels(actor("A", i)).keySet == Set("here", label("here", 1), label("here", 2)))
     }
+  }
+
+  test("ACTOR_END is reserved even in a receive branch with no surviving copies") {
+    val declarations = Seq(
+      "actor A { ACTOR_END: skip }",
+      "actors [i in 0..1] A { receive alts { M[j in 1..0] from A[i] => { ACTOR_END: skip } N from A[i] => {} } }")
+    declarations.foreach { declaration =>
+      val error = intercept[FrontendException](compile("module Labels " + declaration))
+      assert(error.getMessage.contains("ACTOR_END is reserved"), error.getMessage)
+    }
+  }
+
+  test("a nested parallel is rejected before an empty receive range removes its branch") {
+    val error = intercept[FrontendException] {
+      compile("""module Nesting
+                |actors [i in 0..1] A {
+                |    parallel {
+                |        receive alts {
+                |            M[j in 1..0] from A[i] => { parallel { skip } and { skip } }
+                |            N from A[i] => { skip }
+                |        }
+                |    } and { skip }
+                |}""".stripMargin)
+    }
+    assert(error.getMessage.contains("nested parallel"), error.getMessage)
   }
 
   test("index error identifies the concrete actor and the invalid address") {

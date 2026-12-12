@@ -66,10 +66,10 @@ object TestData {
       tvlCode = "module Test\nactor A { repeat 5 { skip } }",
       expectations = List(
         TargetExpectation("tla", List(
-          """if guard_\w+ > 0 then guard_\w+ := guard_\w+ - 1; goto L_\d+; else goto L_\d+; end if;"""
+          """if guard_\w+ > 0 then guard_\w+ := guard_\w+ - 1; goto L_\d+; else guard_\w+ := 5; goto L_\d+; end if;"""
         )),
         TargetExpectation("spin", List(
-          """if :: guard_\w+ > 0 -> guard_\w+ = guard_\w+ - 1; goto L_\d+; :: else -> goto L_\d+; fi;"""
+          """if :: guard_\w+ > 0 -> guard_\w+ = guard_\w+ - 1; goto L_\d+; :: else -> guard_\w+ = 5; goto L_\d+; fi;"""
         ))
       )
     ),
@@ -115,12 +115,12 @@ object TestData {
         }""",
       expectations = List(
         TargetExpectation("tla", List(
-          """either await sched_block\d+_branch\d+ /= 0; either await sched_block\d+_branch\d+ = 1; goto L_\d+;""",
-          """or await sched_block\d+_branch\d+ = 0 /\\ sched_block\d+_branch\d+ = 0 /\\ TRUE; goto L_\d+; end either;"""
+          """TVLx_dispatch_\d+: either await sched_block\d+_branch1 = \d+; skip; sched_block\d+_branch1 := \d+; goto TVLx_dispatch_\d+;""",
+          """or await sched_block\d+_branch1 = \d+ /\\ sched_block\d+_branch2 = \d+; goto L_\d+; end either;"""
         )),
         TargetExpectation("spin", List(
-          """if :: sched_block\d+_branch\d+ != 0 -> if :: sched_block\d+_branch\d+ == 1 -> goto L_\d+""",
-          """:: else -> goto L_\d+ fi;"""
+          """TVLx_dispatch_\d+: do :: atomic \{ \(sched_block\d+_branch1_TVLx_A == \d+\) ->""",
+          """:: atomic \{ \(sched_block\d+_branch1_TVLx_A == \d+ && \(sched_block\d+_branch2_TVLx_A == \d+\)\) ->"""
         ))
       )
     )

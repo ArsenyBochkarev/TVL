@@ -3,7 +3,7 @@
 ## General
 *   **IR Type**: Instruction-based control flow graph. The program is divided into independent procedures for each actor.
 *   **Abstraction Level**: Medium. The IR sits between the AST and target model checkers' input languages. Complex constructs (like loops or branching) are represented as a flat graph with explicit transitions (Jump, Branch, Choice). The IR is stripped of syntactic sugar.
-*   **Format**: Object data structure in Scala. Represented as a map linking an actor's name to its instruction graph: `mutable.Map[String, mutable.Map[Int, IRInstruction]]`. Each instruction has a unique integer identifier. The IR is a standalone artifact decoupled from the TVL source: it can be serialized to the line-oriented `.tvir` text format (see the next section) via `./translate <input> ir` (frontend-only) or `--dump-ir=<path>` alongside a `tla`/`spin` run.
+*   **Format**: Object data structure in Scala. Represented as a map linking an actor's name to its instruction graph: `mutable.Map[String, mutable.Map[Int, IRInstruction]]`. The frontend allocates globally unique instruction IDs. A TVIR file can also number each actor's instructions independently. The IR is a standalone artifact decoupled from the TVL source: it can be serialized to the line-oriented `.tvir` text format (see the next section) via `./translate <input> ir` (frontend-only) or `--dump-ir=<path>` alongside a `tla`/`spin` run.
 *   **Differences from TVL**: To simplify the translation process, the IR explicitly introduces the abstraction of message queues, replaces structured control flow with direct jumps, and creates explicit variable counters for countable loops.
 
 ## IR instructions
@@ -42,7 +42,7 @@ The base element is the `IRInstruction` class. Each instruction contains its id,
     *   `target` (int): Identifier of the loop body's starting instruction.
     *   `iterations` (int): Initial number of iterations.
 *   **Result**: Transition to `target` or `next`.
-*   **Semantics**: If `guardVar > 0`, the counter is decremented by 1, and a transition to `target` occurs. Otherwise, it transitions to `next`.
+*   **Semantics**: Each entry into `repeat N` starts with `iterations` remaining. If `guardVar > 0`, the guard decrements the counter and enters the body at `target`. When the counter reaches zero, the next guard check exits to `next`. Both normal exit and `break` restore the initial count for the next entry.
 
 ### `IRChoice` (Nondeterministic Choice)
 *   **Description**: The `choose` instruction, which nondeterministically selects one of the execution branches.
@@ -65,14 +65,14 @@ The base element is the `IRInstruction` class. Each instruction contains its id,
     *   `branchStarts` (List[Int]): List of starting instruction identifiers for each parallel branch.
     *   `breakExit` (int): Identifier of the instruction to transition to upon a `break` or completion.
 *   **Result**: Initialization and transition into the parallel context.
-*   **Semantics**: Initiates interleaving execution of all branches from `branchStarts`.
+*   **Semantics**: On each entry, all branches start at `branchStarts`. A `break` targeting `breakExit` cancels all branches, including any partially executed counted loops in sibling branches.
 
 ### `IRParallelEnd` (End of a Parallel Branch)
 *   **Description**: A node indicating the completion of an individual parallel branch.
 *   **Operands**:
     *   `joinPc` (int): Identifier of the exit from the blocks executed in parallel.
 *   **Result**: Transition to `joinPc`.
-*   **Semantics**: Signals the scheduler that the current branch has finished execution. Waits until all other branches reach a similar state.
+*   **Semantics**: A branch at this instruction waits at the barrier. Once every branch is at an `IRParallelEnd`, one joint transition takes the actor to `joinPc`.
 
 ### `IRSkip` (No-Op)
 *   **Description**: No-op. Skips to the next instruction.
@@ -105,9 +105,9 @@ The IR type system is restricted to distributed system entities:
 
 ## Semantics and Invariants
 The following verification and correctness invariants apply within the IR:
-*   **Queue sizes**: The `IRQueuePush` operation implicitly depends on the channel size invariant (`MAX_QUEUE_SIZE`). If a queue is overflowing, the execution halts.
+*   **Queue sizes**: `IRQueuePush` is enabled only while the destination queue contains fewer than `MAX_QUEUE_SIZE` messages. At capacity zero every send is blocked, even if the receiver is ready.
 *   **`parallel` nesting**: In accordance with the language semantics, a `parallel` instruction inside another `parallel` construct is **forbidden**. The `scheduler` attribute does not support a stack of concurrency scopes; it only stores a flat tuple for the current block.
-*   **Scheduler creation**:  Targets should support scheduler creation at the PC of `IRParallelExec` instruction.
+*   **Parallel scheduling**: On entry to `IRParallelExec`, each branch starts at its first instruction ID. One dispatch step checks the selected instruction's guard, applies its queue or control effect, and advances its branch position atomically. Sends require free capacity. Receives require a matching FIFO head. The fallback in `IRBranch` is enabled exactly when all message alternatives are disabled. A label inside the block denotes the corresponding branch position while this invocation is active.
 
 ## `.tvir` text format
 ### Structure

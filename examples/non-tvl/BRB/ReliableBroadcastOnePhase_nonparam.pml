@@ -1,4 +1,4 @@
-// Four actors. Each directed link has its own bounded FIFO.
+// Four actors. Each directed link has its own bounded queue.
 #define K 20
 mtype = { INIT, ECHO };
 chan q12 = [K] of { mtype };

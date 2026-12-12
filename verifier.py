@@ -95,11 +95,17 @@ def print_unified_step(step_num, actor, action, source_line=None, source_code=No
 def is_ignored(name):
     return any(re.match(p, name) for p in IGNORED_PATTERNS)
 
+def mapped_action(step, source_map):
+    if step['node'] is not None:
+        scoped = f"L_{step['node']}__{step['actor']}"
+        if scoped in source_map:
+            return scoped
+    return step['action']
+
 # ---------------------------------------------------------------------------
 # Canonical trace format `tvl-trace/1` (counterexample export for trace
-# validation). A step is identified by (actor, executed IR node id); both
-# backends label every IR instruction L_<id>, which is where the process
-# sat before the step (pre-state pc).
+# validation). Each step identifies the actor and the IR node it executed,
+# including instructions executed inside a parallel dispatcher
 # ---------------------------------------------------------------------------
 
 def node_from_label(label):
@@ -136,6 +142,35 @@ def parse_tla_state(vars_str):
         state[match.group(1)] = match.group(2).strip()
     return state
 
+_tla_dispatch = re.compile(r"TVLx_dispatch_(\d+(?:__\w+)?)")
+
+def tla_step(name, before, after):
+    """Recover the executed TVIR instruction from one pair of TLC states"""
+    pcs, next_pcs = before.get("pc", {}), after.get("pc", {})
+    actor = next((a for a in pcs if next_pcs.get(a) != pcs[a]), None)
+    if actor is None:
+        actor = next((a for a, pc in pcs.items() if pc == name), "System")
+    pc, target = pcs.get(actor), next_pcs.get(actor)
+    node = node_from_label(name.partition("__")[0])
+    nxt = node_from_label((target or "").partition("__")[0])
+    dispatch = _tla_dispatch.fullmatch(pc or "")
+    if dispatch:
+        # A single branch advances while the physical process stays at the dispatcher
+        prefix = f"sched_block{dispatch[1]}_branch"
+        branch = next((var for var in before if var.startswith(prefix) and var[len(prefix):].isdigit()
+                       and before[var] != after.get(var)), None)
+        if branch is not None:
+            node, nxt = before[branch], after[branch]
+        elif pc != target:
+            # Curtis tags the join with the end instruction of the first branch
+            node = before.get(prefix + "1")
+        if node is not None:
+            name = f"L_{node}"
+    elif _tla_dispatch.fullmatch(target or ""):
+        # The fork enables several start positions, so there is no unique next PC
+        nxt = None
+    return {"actor": actor, "node": node, "next": nxt, "action": name}
+
 def parse_tla_output(output, source_map, source_code):
     failed = any(x in output for x in ["Error:", "Invariant", "Property"])
 
@@ -151,7 +186,7 @@ def parse_tla_output(output, source_map, source_code):
         state_blocks = re.split(r'\nState \d+: ', '\n' + output)
         state_blocks = state_blocks[1:] if len(state_blocks) > 1 else []
 
-        prev_pc, prev_state, step_count = {}, {}, 1
+        prev_state, step_count = {}, 1
 
         for block in state_blocks:
             lines = block.strip().split('\n')
@@ -159,83 +194,57 @@ def parse_tla_output(output, source_map, source_code):
             action = action_match.group(1) if action_match else "INIT"
             if action == "Initial predicate": action = "INIT"
 
-            actor_moved = "System"
             vars_str = "\n".join(lines[1:])
             current_state = parse_tla_state(vars_str)
-
-            pc_raw = current_state.get("pc", "")
-            current_pc = {}
-            if pc_raw:
-                pc_clean = re.sub(r'\s+', ' ', pc_raw).strip('()[] ')
-                sep = '@@' if '@@' in pc_clean else ','
-                map_sep = ':>' if ':>' in pc_clean else '|->'
-                for mapping in pc_clean.split(sep):
-                    if map_sep in mapping:
-                        k, v = mapping.split(map_sep, 1)
-                        current_pc[k.strip(' "')] = v.strip(' "')
-
-                if prev_pc:
-                    for k, v in current_pc.items():
-                        if k in prev_pc and prev_pc[k] != v:
-                            actor_moved = k; break
+            current_state["pc"] = dict(re.findall(
+                r'"?(\w+)"?\s*(?:\|->|:>)\s*"([^"]+)"', current_state.get("pc", "")))
+            for var, value in current_state.items():
+                if re.fullmatch(r"sched_block\d+(?:__\w+)?_branch\d+", var):
+                    current_state[var] = int(value.splitlines()[0])
+            step = tla_step(action, prev_state, current_state)
+            actor = step["actor"]
+            in_parallel = any(state.get("pc", {}).get(actor, "").startswith("TVLx_dispatch_")
+                              for state in (prev_state, current_state))
 
             changed_vars = {k: re.sub(r'\s+', ' ', v) for k, v in current_state.items()
                             if k != "pc" and not is_ignored(k) and (k not in prev_state or prev_state[k] != v)}
 
-            if action != "INIT" and not changed_vars and (is_ignored(action) or not changed_vars):
-                prev_pc, prev_state = current_pc, current_state
+            prev_state = current_state
+            if action != "INIT" and not changed_vars and not in_parallel:
                 continue
 
             if step_count > max_trace_steps():
                 break
 
+            action = mapped_action(step, source_map)
             source_line = source_map.get(action)
-            print_unified_step(step_count, actor_moved, action, source_line, source_code,
+            print_unified_step(step_count, actor, action, source_line, source_code,
                                ", ".join([f"{k}={v}" for k, v in changed_vars.items()]))
 
-            prev_pc, prev_state, step_count = current_pc, current_state, step_count + 1
+            step_count += 1
 
     elif "No error" in output or "states generated" in output:
         print("\nVERIFICATION SUCCESSFUL (TLA+)")
 
 def tla_ce_steps(ce):
-    """Convert a TLC counterexample (parsed -dumpTrace json) to canonical steps.
-
-    Each action entry is [fromRef, actionInfo, toRef] where fromRef/toRef are
-    [stateNumber, stateVars] and actionInfo carries the executed label in "name".
-    The actor is the process whose pc changed; the node is the executed label
-    (pre-state pc), which is exactly what the backends call L_<id>. The "next"
-    field is the actor's pc AFTER the step (from the to-state): it disambiguates
-    same-node transitions (loop-guard pass vs exit) during trace replay.
-    Returns (steps, loop_start_index or None).
-    """
+    """Convert TLC state pairs and their actions to canonical steps with a 1-based lasso index"""
     transitions = ce.get("action") or []
     steps, loop_start = [], None
+    state_step = {}
     for tr in transitions:
         if not (isinstance(tr, list) and len(tr) == 3):
             continue
         from_ref, info, to_ref = tr
+        if not all(isinstance(ref, list) and len(ref) >= 2 and isinstance(ref[1], dict)
+                   for ref in (from_ref, to_ref)):
+            continue
         name = (info or {}).get("name") or ""
         if name == "Init" or is_ignored(name):
             continue
-        actor, nxt = "System", None
-        try:
-            pc_from = (from_ref[1] or {}).get("pc", {})
-            pc_to = (to_ref[1] or {}).get("pc", {})
-            for k, v in pc_to.items():
-                if pc_from.get(k) != v:
-                    actor = k
-                    nxt = node_from_label(v)
-                    break
-        except Exception:
-            pass
-        steps.append({"actor": actor, "node": node_from_label(name), "next": nxt, "action": name})
-        # A liveness trace closes back onto an earlier state: the loop starts there
-        try:
-            if loop_start is None and to_ref[0] <= from_ref[0]:
-                loop_start = len(steps)
-        except Exception:
-            pass
+        state_step[from_ref[0]] = len(steps) + 1
+        steps.append(tla_step(name, from_ref[1] or {}, to_ref[1] or {}))
+        if loop_start is None and to_ref[0] in state_step:
+            loop_start = state_step[to_ref[0]]
     return steps, loop_start
 
 def export_tla_trace(dump_path, model_file, tlc_output):
@@ -277,21 +286,40 @@ def extract_labels_from_pml(pml_file):
         print(f"Warning: could not parse labels from {pml_file}: {e}")
     return labels
 
-def collect_spin_steps(trace_stdout, pml_labels):
+def spin_parallel_lines(pml_file):
+    """Map each marked guard to its IR edge and suppress the rest of that atomic step"""
+    marker = re.compile(r"/\* TVL step L_(\d+)(?: -> L_(\d+))? \*/")
+    marked_lines = {}
+    inside_step = False
+    with open(pml_file, encoding="utf-8") as source:
+        for line_num, line in enumerate(source, 1):
+            match = marker.search(line)
+            if match:
+                node, target = match.groups()
+                marked_lines[line_num] = (int(node), int(target) if target is not None else None)
+                inside_step = True
+            elif inside_step:
+                marked_lines[line_num] = None
+            if "/* TVL end step */" in line:
+                inside_step = False
+    return marked_lines
+
+def collect_spin_steps(trace_stdout, pml_labels, parallel_lines=None):
     """Canonical steps from the `spin -t -p` replay output.
 
-    Node ids come from the nearest preceding L_<id> label in the .pml (every IR
-    instruction is emitted under its own L_<id> label, so all statements of one
-    node map to that node). For liveness counterexamples the replay prints a
+    Parallel options identify the executed IR edge on their guard line.
+    Sequential instructions use the nearest preceding L_<id> label.
+    For liveness counterexamples the replay prints a
     `<<<<<START OF CYCLE>>>>` marker: the steps after it are the loop (the
     loop may be empty — the last state stutters forever, e.g. every actor is
-    blocked). Returns (steps, loop_start_index or None).
+    blocked). Returns (steps, loop_start_index or None)
     """
     ir_labels = {ln: node_from_label(name) for ln, name in pml_labels.items() if node_from_label(name) is not None}
     proc_re = re.compile(r'proc\s+\d+\s+\(([^)]+)\)')
     line_re = re.compile(r':(\d+)\s+\(state')
     action_re = re.compile(r'\[(.*?)\]')
 
+    parallel_lines = parallel_lines or {}
     steps, cycle_seen, loop_start = [], False, None
     for line in trace_stdout.split('\n'):
         if 'START OF CYCLE' in line:
@@ -308,9 +336,19 @@ def collect_spin_steps(trace_stdout, pml_labels):
         pml_line = int(line_match.group(1)) if line_match else None
 
         action_match = action_re.search(line)
-        action_raw = action_match.group(1) if action_match else ""
-        if not action_raw:
+        if not action_match or '_spin_nvr.tmp:' in line:
             continue
+        action_raw = action_match.group(1)
+
+        if pml_line in parallel_lines:
+            edge = parallel_lines[pml_line]
+            if edge is not None:
+                node, target = edge
+                steps.append({'actor': actor, 'action': f'L_{node}', 'node': node, 'next': target})
+                if cycle_seen and loop_start is None:
+                    loop_start = len(steps)
+            continue
+
         # SPIN logs both the head test and the receive for a TVL branch
         # Consuming the message executes the TVL node
         if '?[' in action_raw or action_raw.startswith('((') or action_raw == 'else' or is_ignored(action_raw):
@@ -343,7 +381,7 @@ def collect_spin_steps(trace_stdout, pml_labels):
     # the actor's last step or across unlabeled plumbing steps.
     last_by_actor = {}
     for i in range(len(steps) - 1, -1, -1):
-        steps[i]['next'] = last_by_actor.get(steps[i]['actor'])
+        steps[i].setdefault('next', last_by_actor.get(steps[i]['actor']))
         last_by_actor[steps[i]['actor']] = steps[i]['node']
     return steps, loop_start
 
@@ -362,6 +400,7 @@ def parse_spin_output(target_file, source_map, source_code):
         return
 
     pml_labels = extract_labels_from_pml(target_file)
+    parallel_lines = spin_parallel_lines(target_file)
 
     base_name = os.path.basename(target_file)
     local_trail = f"{base_name}.trail"
@@ -407,17 +446,18 @@ def parse_spin_output(target_file, source_map, source_code):
             trace_cmd = f"{SPIN_CMD} -t -p {target_file}"
             trace_result = run_cmd(trace_cmd)
 
-            steps, loop_start = collect_spin_steps(trace_result.stdout, pml_labels)
+            steps, loop_start = collect_spin_steps(trace_result.stdout, pml_labels, parallel_lines)
 
             step_count = 1
             for step in steps:
                 if step_count > max_trace_steps():
                     break
+                action = mapped_action(step, source_map)
                 print_unified_step(
                     step_count,
                     step['actor'],
-                    step['action'],
-                    source_map.get(step['action']),
+                    action,
+                    source_map.get(action),
                     source_code,
                     ""
                 )

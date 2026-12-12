@@ -86,7 +86,11 @@ object TVIRReader {
       case "IRQueuePush" => argc(6); IRQueuePush(a(0), a(1), sched, a(3), strArg(args(4), lineNo), strArg(args(5), lineNo))
       case "IRQueuePop" => argc(6); IRQueuePop(a(0), a(1), sched, a(3), strArg(args(4), lineNo), strArg(args(5), lineNo))
       case "IRJump" => argc(4); IRJump(a(0), a(1), sched, a(3))
-      case "IRJumpGuard" => argc(7); IRJumpGuard(a(0), a(1), sched, a(3), strArg(args(4), lineNo), a(5), a(6))
+      case "IRJumpGuard" =>
+        argc(7)
+        val iterations = a(6)
+        if iterations < 0 then fail(lineNo, "repeat count must be nonnegative")
+        IRJumpGuard(a(0), a(1), sched, a(3), strArg(args(4), lineNo), a(5), iterations)
       case "IRSkip" => argc(4); IRSkip(a(0), a(1), sched, a(3))
       case "IREnd" => argc(3); IREnd(a(0), a(1), sched)
       case "IRChoice" => argc(4); IRChoice(a(0), a(1), sched, intList(args(3), lineNo))

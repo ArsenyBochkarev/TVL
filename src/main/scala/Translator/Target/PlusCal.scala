@@ -68,8 +68,12 @@ class PlusCal extends TargetTranslator {
   }
 
   private var channels: List[String] = List.empty[String]
+  private def dispatchLabel(actor: String, id: Int): String = s"TVLx_dispatch_${idInActor(actor, id)}"
+  private def branchVariable(actor: String, id: Int, branch: Int): String =
+    s"sched_block${idInActor(actor, id)}_branch$branch"
   override def translate(actors: mutable.Map[String, mutable.Map[Int, IRInstruction]]): String = {
     val sb = new StringBuilder()
+    indexInstructions(actors)
 
     val path = Paths.get(getOutputFile)
     val fileNameWithExt = path.getFileName.toString
@@ -117,6 +121,9 @@ class PlusCal extends TargetTranslator {
 
   private def translateActor(name: String, instructions: mutable.Map[Int, IRInstruction]): String = {
     val sb = new StringBuilder()
+    val resets = resetsByExit(instructions.values)
+    def resetScope(exit: Int): String =
+      resets.getOrElse(exit, Nil).map { (variable, initial) => s"$variable := $initial; " }.mkString
     sb.append(processDecl(name) + "\n")
     sb.append("variables\n")
     // Declare finishing variable for current actor
@@ -126,180 +133,132 @@ class PlusCal extends TargetTranslator {
     guardVars.foreach { (v, n) =>
       sb.append(indent + s"$v = $n,\n")
     }
-    // Declare scheduler helper variables
     val schedulerVars = collectSchedVars(instructions.values)
-    // Each parallel block should have `n` helper variables
-    schedulerVars.foreach { (schedulerPc, numBranches) =>
-      for (j <- 1 to numBranches)
-        sb.append(indent + s"${getSchedVarName(schedulerPc, j)} = 1,\n")
+    schedulerVars.foreach { (scheduler, starts) =>
+      starts.zipWithIndex.foreach { (start, index) =>
+        sb.append(indent + s"${branchVariable(name, scheduler, index + 1)} = $start,\n")
+      }
     }
     if (sb.endsWith(",\n"))
       sb.setLength(sb.length - 2)
     if (guardVars.nonEmpty || schedulerVars.nonEmpty)
       sb.append("\n")
+    sb.append(";\nbegin\n")
 
-    sb.append(";\n")
-    sb.append("begin\n")
+    def line(depth: Int, code: String): Unit =
+      sb.append(indent * depth + code + "\n")
+
+    def queue(name: String): String = s"""channels["${getChannelName(name)}"]"""
 
     def receive(queueName: String, msg: String, depth: Int): Unit = {
-      val queue = s"channels[\"${getChannelName(queueName)}\"]"
-      sb.append(indent * depth + s"await Len($queue) > 0 $and Head($queue) = \"${getMsgName(msg)}\";\n")
-      sb.append(indent * depth + s"${recordDelivery("recv", queueName, msg)}$queue := Tail($queue);\n")
+      val q = queue(queueName)
+      line(depth, s"""await Len($q) > 0 $and Head($q) = "${getMsgName(msg)}";""")
+      line(depth, s"${recordDelivery("recv", queueName, msg)}$q := Tail($q);")
     }
 
-    // Traverse all instructions, translating them (almost) independently
-    val sortedIds = instructions.keys.toSeq.sorted
-    sortedIds.foreach { id =>
-      // We don't insert user-defined labels for this target
-      val labelName = s"L_$id"
-      sb.append(s"$labelName:\n")
-      val instr = instructions(id)
-      getMapper.add(labelName, instr.lineNumber)
-      instr match {
-        case IRQueuePush(_, _, s, next, q, msg) =>
-          val qName = getChannelName(q)
-          val queue = s"channels[\"$qName\"]"
-          sb.append(indent + s"await Len($queue) < $channelSizeLimit; $queue := Append($queue, \"${getMsgName(msg)}\"); ")
-          sb.append(recordDelivery("send", q, msg))
-          if isParallel(instr) then
-            sb.append(s"${getSchedVarName(s._1, s._2)} := $next; goto L_${s._1};\n")
-          else
-            sb.append(s"goto L_$next;\n")
+    def alternatives[A](options: List[A], depth: Int)(emit: (A, Int) => Unit): Unit = options match {
+      case Nil => line(depth, "await FALSE;")
+      case only :: Nil => emit(only, depth)
+      case _ =>
+        line(depth, "either")
+        options.zipWithIndex.foreach { (option, i) =>
+          if i > 0 then line(depth, "or")
+          emit(option, depth + 1)
+        }
+        line(depth, "end either;")
+    }
 
-        case IRQueuePop(_, _, s, next, q, msg) =>
-          receive(q, msg, 1)
-          if isParallel(instr) then
-            sb.append(indent + s"${getSchedVarName(s._1, s._2)} := $next;")
-            sb.append(indent + s"goto L_${s._1};\n")
-          else
-            sb.append(indent + s"goto L_$next;\n")
-
-        case IRJump(_, _, _, target) =>
-          sb.append(s"goto L_$target;\n")
-
-        case IRJumpGuard(_, _, s, next, guardVar, target, _) =>
-          if isParallel(instr) then
-            sb.append(indent + s"if $guardVar > 0 then\n")
-            sb.append(indent * 2 + s"$guardVar := $guardVar - 1;\n")
-            sb.append(indent * 2 + s" ${getSchedVarName(s._1, s._2)} := $target; goto L_${s._1};\n")
-            sb.append(indent + s"else\n")
-            sb.append(indent * 2 + s" ${getSchedVarName(s._1, s._2)} := $next; goto L_${s._1};\n")
-            sb.append(indent + s"end if;\n")
-          else
-            sb.append(indent + s"if $guardVar > 0 then\n")
-            sb.append(indent * 2 + s"$guardVar := $guardVar - 1;\n")
-            sb.append(indent * 2 + s"goto L_$target;\n")
-            sb.append(indent + s"else\n")
-            sb.append(indent * 2 + s"goto L_$next;\n")
-            sb.append(indent + s"end if;\n")
-
-        case IRChoice(_, _, s, branches) =>
-          if branches.size > 1 then
-            sb.append(indent + s"either\n")
-          if isParallel(instr) then
-            branches.zipWithIndex.foreach { case (b, i) =>
-              if (i > 0) sb.append(indent + s"or\n")
-              sb.append(indent * 2 + s"${getSchedVarName(s._1, s._2)} := $b; goto L_${s._1};\n")
-            }
-          else
-            branches.zipWithIndex.foreach { case (b, i) =>
-              if (i > 0) sb.append(indent + s"or\n")
-              sb.append(indent * 2 + s"goto L_$b;\n")
-            }
-          if branches.size > 1 then
-            sb.append(indent + s"end either;\n")
-
-        case IRBranch(_, _, s, cases, otherwise) =>
-          val multipleBranches = cases.size > 1 || otherwise.nonEmpty
-          if multipleBranches then
-            sb.append(indent + "either\n")
-          cases.zipWithIndex.foreach { case (c, i) =>
-            if (i > 0)
-              sb.append(indent + s"or\n")
-            receive(c.queueName, c.msg, 2)
-            if isParallel(instr) then
-              sb.append(indent * 2 + s"${getSchedVarName(s._1, s._2)} := ${c.bodyStart};\n")
-              sb.append(indent * 2 + s"goto L_${s._1};\n")
-            else
-              sb.append(indent * 2 + s"goto L_${c.bodyStart};\n")
-          }
-
-          otherwise match {
-            case Some(otherwiseStart) =>
-              // Negation for all other conditions
-              sb.append(indent + s"or\n")
-              val otherwiseGuard = cases.map { c =>
-                val qName = getChannelName(c.queueName)
-                val queue = s"channels[\"$qName\"]"
-                s"(IF Len($queue) = 0 THEN TRUE ELSE Head($queue) /= \"${getMsgName(c.msg)}\")"
-              }.mkString(s" $and ")
-
-              if (otherwiseGuard.nonEmpty) {
-                sb.append(indent * 2 + s"await $otherwiseGuard;\n")
-              }
-              if isParallel(instr) then
-                sb.append(indent * 2 + s"${getSchedVarName(s._1, s._2)} := $otherwiseStart;\n")
-                sb.append(indent * 2 + s"goto L_${s._1};\n")
-              else
-                sb.append(indent * 2 + s"goto L_$otherwiseStart;\n")
-            case None =>
-          }
-          if multipleBranches then
-            sb.append(indent + "end either;\n")
-
-        case IRSkip(_, _, _, next) =>
-          sb.append(s"skip; goto L_$next;\n")
-
-        case IRParallelExec(schedulerPc, _, _, branches, breakExit) =>
-          sb.append(indent + "either\n")
-          var branchNumber = 1
-          branches.zipWithIndex.foreach { (b, i) =>
-            if (i > 0) sb.append(indent + "or\n")
-            // Parallel branch choice
-            sb.append(indent * 2 + s"await ${getSchedVarName(schedulerPc, branchNumber)} /= 0;\n")
-
-            // Set correct step for current branch
-            sb.append(indent * 2 + "either\n")
-            sb.append(indent * 3 + s"await ${getSchedVarName(schedulerPc, branchNumber)} = 1; goto L_$b;\n")
-            // Traverse CFG until IRParallelEnd (BFS)
-            val branchStart = instructions(b)
-            val visited = mutable.Set[Int]()
-            val queue = mutable.Queue[Int]()
-            branchStart.successors.foreach { succ =>
-              if (!visited.contains(succ) && !branchStart.isInstanceOf[IRParallelEnd])
-                queue.enqueue(succ)
-            }
-            while (queue.nonEmpty) {
-              val succId = queue.dequeue()
-              if (!visited.contains(succId) && instructions.contains(succId)) {
-                visited.add(succId)
-                val nextInstr = instructions(succId)
-                sb.append(indent * 2 + "or\n")
-                sb.append(indent * 3 + s"await ${getSchedVarName(schedulerPc, branchNumber)} = ${nextInstr.id}; goto L_${nextInstr.id};\n")
-
-                nextInstr.successors.foreach { succ =>
-                  if (!visited.contains(succ) && !nextInstr.isInstanceOf[IRParallelEnd])
-                    queue.enqueue(succ)
-                }
-              }
-            }
-            branchNumber += 1
-            sb.append(indent * 2 + "end either;\n")
-          }
-          sb.append(indent + "or\n")
-          sb.append(indent * 2 + "await ")
-          for (bn <- 1 until branchNumber)
-            sb.append(s"${getSchedVarName(schedulerPc, bn)} = 0 $and ")
-          sb.append("TRUE;\n") // TODO: we can actually dispose of this
-          sb.append(indent * 2 + s"goto L_$breakExit;\n")
-          sb.append(indent + "end either;\n")
-
-        case IRParallelEnd(_, _, s, joinPc) =>
-          sb.append(s"${getSchedVarName(s._1, s._2)} := 0; goto L_${s._1};\n")
-
-        case IREnd(_, _, _) =>
-          sb.append(s"goto L_END_ACTOR_$name;\n")
+    val ordered = instructions.values.toList.sortBy(_.id)
+    val sequential = ordered.filterNot(isParallel)
+    def instruction(i: IRInstruction, depth: Int, arm: Option[(IRParallelExec, Int)] = None): Unit = {
+      def advance(target: Int): String = arm match {
+        case Some((block, branch)) =>
+          val label = if target == block.breakExit then instructionLabel(name, target) else dispatchLabel(name, block.id)
+          s"${branchVariable(name, block.id, branch)} := $target; goto $label;"
+        case None => s"goto ${instructionLabel(name, target)};"
       }
+
+      i match {
+        case p: IRQueuePush =>
+          val q = queue(p.queueName)
+          line(depth, s"""await Len($q) < $channelSizeLimit; $q := Append($q, "${getMsgName(p.msg)}");""")
+          line(depth, recordDelivery("send", p.queueName, p.msg) + advance(p.next))
+
+        case p: IRQueuePop =>
+          receive(p.queueName, p.msg, depth)
+          line(depth, advance(p.next))
+
+        case j: IRJump =>
+          line(depth, resetScope(j.target) + advance(j.target))
+
+        case g: IRJumpGuard =>
+          line(depth, s"if ${g.guardVarName} > 0 then")
+          line(depth + 1, s"${g.guardVarName} := ${g.guardVarName} - 1;")
+          line(depth + 1, advance(g.target))
+          line(depth, "else")
+          line(depth + 1, resetScope(g.next) + advance(g.next))
+          line(depth, "end if;")
+
+        case c: IRChoice =>
+          alternatives(c.branches, depth) { (target, d) => line(d, advance(target)) }
+
+        case b: IRBranch =>
+          val options = b.cases.map(Left(_)) ++ b.otherwise.toList.map(Right(_))
+          alternatives(options, depth) { (option, d) =>
+            option match {
+              case Left(c) =>
+                receive(c.queueName, c.msg, d)
+                line(d, advance(c.bodyStart))
+              case Right(target) =>
+                val noMatch = b.cases.map { c =>
+                  val q = queue(c.queueName)
+                  s"""(IF Len($q) = 0 THEN TRUE ELSE Head($q) /= "${getMsgName(c.msg)}")"""
+                }
+                if noMatch.nonEmpty then line(d, s"await ${noMatch.mkString(s" $and ")};")
+                line(d, advance(target))
+            }
+          }
+
+        case s: IRSkip =>
+          line(depth, s"skip; ${advance(s.next)}")
+
+        case p: IRParallelExec =>
+          val branches = p.branches.zipWithIndex.map { (start, index) =>
+            val branch = index + 1
+            line(depth, s"${branchVariable(name, p.id, branch)} := $start;")
+            branchInstructions(instructions, start, p.breakExit).map(branch -> _)
+          }
+          line(depth, s"goto ${dispatchLabel(name, p.id)};")
+          line(0, s"${dispatchLabel(name, p.id)}:")
+          val steps = branches.flatten.filterNot(_._2.isInstanceOf[IRParallelEnd])
+          // All awaits and writes in an arm share the dispatcher label and form one PlusCal step
+          alternatives(steps.map(Some(_)) :+ None, depth) { (option, d) =>
+            option match {
+              case Some((branch, step)) =>
+                line(d, s"await ${branchVariable(name, p.id, branch)} = ${step.id};")
+                instruction(step, d, Some((p, branch)))
+              case None =>
+                val finished = branches.zipWithIndex.map { (nodes, index) =>
+                  val position = branchVariable(name, p.id, index + 1)
+                  nodes.collect { case (_, end: IRParallelEnd) => end.id } match {
+                    case Nil => "FALSE"
+                    case end :: Nil => s"$position = $end"
+                    case ids => s"$position \\in ${ids.mkString("{", ", ", "}")}"
+                  }
+                }
+                if finished.nonEmpty then line(d, s"await ${finished.mkString(s" $and ")};")
+                line(d, resetScope(p.breakExit) + s"goto ${instructionLabel(name, p.breakExit)};")
+            }
+          }
+
+        case _: IRParallelEnd => () // Branches at an end wait for the join
+        case _: IREnd => line(depth, s"goto L_END_ACTOR_$name;")
+      }
+    }
+
+    sequential.foreach { i =>
+      line(0, s"${instructionLabel(name, i.id)}:")
+      instruction(i, 1)
     }
 
     sb.append(s"L_END_ACTOR_$name:\n")
@@ -333,31 +292,33 @@ class PlusCal extends TargetTranslator {
     // Patterns <actor name>.<label>
     val pattern = "([a-zA-Z_0-9]+)\\.([a-zA-Z_0-9]+)".r
 
-    // pc[<actor name>] = <label for corresponding instruction ID>
-    // Inserting user-defined label breaks (a little) atomic semantics for labels
-    var tlaFormula = pattern.replaceAllIn(normalizedFormula, m => {
+    // Inside parallel the actor stays at the dispatcher, and the branch PC identifies its position
+    val tlaFormula = pattern.replaceAllIn(normalizedFormula, m => {
       val actor = m.group(1)
       val label = m.group(2)
       if (label == "ACTOR_END") {
         s"""(${actor}_finished = TRUE)"""
       } else {
-        val id = userLabels.get(actor).flatMap(_.get(label))
-
-        if (id.isDefined) {
-          s"""(pc["$actor"] = "L_${id.get}")"""
-        } else {
-          println(s"[WARNING] Label $actor.$label not found! Property might fail to compile.")
-          s"""(pc["$actor"] = "$label")"""
+        userLabels.get(actor).flatMap(_.get(label)) match {
+          case Some(id) =>
+            branchPositions.get((actor, id)) match {
+              case Some((block, branch)) =>
+                s"""(pc["$actor"] = "${dispatchLabel(actor, block)}" && ${branchVariable(actor, block, branch)} = $id)"""
+              case None => s"""(pc["$actor"] = "${instructionLabel(actor, id)}")"""
+            }
+          case None =>
+            println(s"[WARNING] Label $actor.$label not found! Property might fail to compile.")
+            s"""(pc["$actor"] = "$label")"""
         }
       }
     })
-    tlaFormula = tlaFormula
+    val formatted = tlaFormula
       .replace("->", "=>")
       .replace("&&", "/\\")
       .replace("||", "\\/")
       .replace("!", "~")
 
-    s"$name == $tlaFormula"
+    s"$name == $formatted"
   override def formatCTL(name: String, formula: String): String =
     println("Error: CTL is not supported for PlusCal target")
     System.exit(1)

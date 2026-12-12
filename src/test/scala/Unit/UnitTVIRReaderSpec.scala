@@ -90,6 +90,9 @@ class UnitTVIRReaderSpec extends AnyFunSuite {
   bad("non-integer arg",
     "Actor: A\n  1: IRJump(x,2,(-1,-1),2)\n",
     "expected integer, got \"x\"")
+  bad("negative repeat count",
+    "Actor: A\n  1: IRJumpGuard(1,2,(-1,-1),2,guard_A_1,1,-1)\n  2: IREnd(2,2,(-1,-1))\n",
+    "repeat count must be nonnegative")
   bad("line id does not match constructor id",
     "Actor: A\n  5: IRJump(6,2,(-1,-1),8)\n",
     "does not match constructor id")

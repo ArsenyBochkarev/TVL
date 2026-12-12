@@ -233,10 +233,11 @@ class ASTVisitor(val debug: Boolean = false) {
 
     // BREAK
     else if (ctx.break_stmt() != null) {
-      if (breakStack.nonEmpty) {
-        val jumpInstr = IRJump(currentPc, ctx.break_stmt().getStart.getLine, scheduler, breakStack.top)
-        actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(currentPc, jumpInstr)
-      }
+      if breakStack.isEmpty then
+        val token = ctx.getStart
+        throw new FrontendException(s"line ${token.getLine}:${token.getCharPositionInLine + 1}: " +
+          s"break requires an enclosing repeat or parallel (in actor ${Mangling.display(actor)})")
+      actorProcedures(actor)(currentPc) = IRJump(currentPc, ctx.getStart.getLine, scheduler, breakStack.top)
       nextId()
     }
 
@@ -258,6 +259,7 @@ class ASTVisitor(val debug: Boolean = false) {
       actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(currentPc, parallelExecInstr)
 
       var branchNum: Int = 1
+      breakStack.push(joinPc)
       branches.zip(branchStarts).foreach { (b, start) =>
         scheduler = (currentPc, branchNum)
         val end = translateBlock(b, actor, start)
@@ -265,6 +267,7 @@ class ASTVisitor(val debug: Boolean = false) {
         actorProcedures.getOrElseUpdate(actor, mutable.Map.empty[Int, IRInstruction]).update(end, parallelEndInstr)
         branchNum += 1
       }
+      breakStack.pop()
       scheduler = (-1, -1)
       joinPc
     }

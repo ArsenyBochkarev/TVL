@@ -45,6 +45,8 @@ instance Head of R[1] {
 
 Indices are evaluated during expansion. Expressions support parentheses, unary `+` and `-`, and the binary integer operators `+`, `-`, `*`, `/` and `%`. Division truncates toward zero, and a zero divisor is an error. Index ranges in statements are available only in the common body of an actor family.
 
+Both bounds must evaluate to nonnegative integers when declaring or addressing a non-cyclic family. The same rule applies to message ranges in receive alternatives, including empty ranges.
+
 By default, an address outside the declared interval is an error. To enable wraparound, place `cyclic` after the upper bound, inside the brackets. In the common body, references to individual members of the same family then wrap at both ends. For example, in the ring above `R[i+1]` at `i = 3` denotes `R[1]`. References from another family, a specialization, a standalone actor or a specification are checked against the declared bounds.
 
 ### Indexed messages
@@ -68,6 +70,8 @@ Labels name positions in an actor's execution for use in verification properties
 ready: start_label: send Msg to Receiver;
 ```
 Both labels in this example refer to the same send. A label with no following statement in its block is an error.
+
+`ACTOR_END` is reserved for actor termination. A property can refer to this position as `Actor.ACTOR_END`.
 
 Some labels' names can be used to construct a template-based specifications, see [label-based.md](../specifications/label-based.md) document.
 
@@ -159,7 +163,7 @@ choose {
 ```
 
 ### `repeat`
-Defines a loop. It can be an countable or uncountable.
+With a nonnegative integer count, `repeat` executes the body that many times. Without a count, it repeats indefinitely until a `break`.
 ```
 // Infinite loop
 repeat {
@@ -173,7 +177,7 @@ repeat 5 {
 ```
 
 ### `parallel`
-Executes multiple branches concurrently using interleaving semantics. The actor will nondeterministically interleave steps from all branches until they all complete. Nested `parallel` blocks are forbidden.
+The actor takes one step from any branch whose next instruction is enabled. A branch waiting to receive does not prevent a sibling from sending. If all unfinished branches are blocked, the actor waits until a step becomes available. The block completes when all branches finish or a branch executes a `break` that exits the block. Nested `parallel` blocks are forbidden.
 ```
 parallel {
     send MsgA to Node1;

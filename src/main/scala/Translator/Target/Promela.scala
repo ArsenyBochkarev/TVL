@@ -6,10 +6,9 @@ import scala.collection.mutable
 class Promela extends TargetTranslator {
   private val indent = "  "
 
-  private case class ParallelContext(
-    schedulerLabel: String,
-    pcVarName: String
-  )
+  private def dispatcher(id: Int): String = s"TVLx_dispatch_$id"
+  private def branchPc(actor: String, fork: Int, arm: Int): String =
+    s"${getSchedVarName(fork, arm)}_TVLx_$actor"
 
   private var finishedProperties: List[String] = List.empty[String]
   override def getFinishingProperty: String =
@@ -53,8 +52,10 @@ class Promela extends TargetTranslator {
     // Create all required channels
     sb.append("/* Channels */\n")
     channels = channelMessages.map(_._1).distinct
+    // Promela's [0] is a rendezvous channel, so when capacity is set to zero, sends are disabled below and the queues stay empty
+    val bufferSize = if channelSizeLimit == 0 then 1 else channelSizeLimit
     channels.foreach { channel =>
-      sb.append(s"chan $channel = [$channelSizeLimit] of { mtype };\n")
+      sb.append(s"chan $channel = [$bufferSize] of { mtype };\n")
     }
     sb.append("\n")
 
@@ -64,8 +65,16 @@ class Promela extends TargetTranslator {
     }
     sb.append("\n")
 
-    // Declare finishing variable for current actor
-    actors.keys.toSeq.sorted.foreach { actorName => sb.append(indent + s"bool ${actorName}_finished = false;\n") }
+    indexInstructions(actors)
+    actors.keys.toSeq.sorted.foreach { actor =>
+      sb.append(s"bool ${actor}_finished = false;\n")
+      // Global PCs let temporal properties observe all branches of the actor
+      collectSchedVars(actors(actor).values).foreach { (fork, starts) =>
+        starts.zipWithIndex.foreach { (start, i) =>
+          sb.append(s"int ${branchPc(actor, fork, i + 1)} = $start;\n")
+        }
+      }
+    }
 
     // Actors
     actors.keys.toSeq.sorted.foreach { actorName =>
@@ -86,162 +95,73 @@ class Promela extends TargetTranslator {
   }
 
   private def translateActor(name: String, instructions: mutable.Map[Int, IRInstruction]): String = {
-    var parallelBlockNum: Int = -1 // If multiple parallel blocks were used in current actor
     val sb = new StringBuilder()
     sb.append(s"proctype $name() {\n")
+    val resets = resetsByExit(instructions.values)
+    def resetScope(exit: Int): String =
+      resets.getOrElse(exit, Nil).map { (variable, initial) => s"$variable = $initial; " }.mkString
 
-    // Declare loop guards
-    val guardVars = collectGuardVars(instructions.values)
-    guardVars.foreach { (v, n) =>
+    collectGuardVars(instructions.values).toList.sorted.foreach { (v, n) =>
       sb.append(indent + s"int $v = $n;\n")
     }
-    // Declare scheduler helper variables
-    val schedulerVars = collectSchedVars(instructions.values)
-    // Each parallel block should have `n` helper variables
-    schedulerVars.foreach { (schedulerPc, numBranches) =>
-      for (j <- 1 to numBranches)
-        sb.append(indent + s"int ${getSchedVarName(schedulerPc, j)} = 1;\n")
-    }
-    if (guardVars.nonEmpty || schedulerVars.nonEmpty) sb.append("\n")
 
-    // Traverse all instructions, translating them (almost) independently
-    val sortedIds = instructions.keys.toSeq.sorted
-    sortedIds.foreach { id =>
-      // User-defined labels first
-      val actorLabels = userLabels.getOrElse(name, Map.empty)
-      val labelsForId = actorLabels.iterator.collect { case (label, `id`) => label }.toList.sorted
-      labelsForId.foreach { l => sb.append(s"$l:\n") }
-
-      val labelName = s"L_$id"
-      sb.append(s"$labelName: ")
-      val instr = instructions(id)
-      getMapper.add(labelName, instr.lineNumber)
+    val actorLabels = userLabels.getOrElse(name, Map.empty)
+    val sorted = instructions.values.toList.sortBy(_.id)
+    sorted.filterNot(isParallel).foreach { instr =>
+      val id = instr.id
+      actorLabels.iterator.collect { case (label, `id`) => label }.toList.sorted.foreach { l => sb.append(s"$l:\n") }
+      sb.append(s"L_$id: ")
       instr match {
-        case IRQueuePush(_, _, s, next, q, msg) =>
-          if isParallel(instr) then
-            sb.append(s"${getChannelName(q)} ! ${getMsgName(msg)}; ${getSchedVarName(s._1, s._2)} = $next;\n")
-            sb.append(s"atomic { send_${getChannelName(q)}_${getMsgName(msg)} = true; }; \n")
-            sb.append(s"goto L_${s._1}\n")
+        case IRQueuePush(_, _, _, next, q, msg) =>
+          if channelSizeLimit == 0 then sb.append("false;\n")
           else
-            sb.append(s"${getChannelName(q)} ! ${getMsgName(msg)};\n")
-            sb.append(s"atomic { send_${getChannelName(q)}_${getMsgName(msg)} = true; }; \n")
+            val channel = getChannelName(q)
+            val message = getMsgName(msg)
+            sb.append(s"$channel ! $message;\n")
+            sb.append(s"atomic { send_${channel}_$message = true; };\n")
             sb.append(s"goto L_$next\n")
 
-        case IRQueuePop(_, _, s, next, q, msg) =>
-          if isParallel(instr) then
-            sb.append(s"${getChannelName(q)} ? ${getMsgName(msg)}; ${getSchedVarName(s._1, s._2)} = $next;\n")
-            sb.append(s"atomic { recv_${getChannelName(q)}_${getMsgName(msg)} = true; }; \n")
-            sb.append(s"goto L_${s._1};\n")
-          else
-            sb.append(s"${getChannelName(q)} ? ${getMsgName(msg)};\n")
-            sb.append(s"atomic { recv_${getChannelName(q)}_${getMsgName(msg)} = true; }; \n")
-            sb.append(s"goto L_$next;\n")
+        case IRQueuePop(_, _, _, next, q, msg) =>
+          val channel = getChannelName(q)
+          val message = getMsgName(msg)
+          sb.append(s"$channel ? $message;\n")
+          sb.append(s"atomic { recv_${channel}_$message = true; };\n")
+          sb.append(s"goto L_$next;\n")
 
         case IRJump(_, _, _, target) =>
-          sb.append(s"goto L_$target;\n")
+          sb.append(s"${resetScope(target)}goto L_$target;\n")
 
-        case IRJumpGuard(_, _, s, next, guardVar, target, _) =>
-          if isParallel(instr) then
-            sb.append(indent + s"if\n")
-            sb.append(indent * 2 + s":: $guardVar > 0 -> $guardVar = $guardVar - 1; ${getSchedVarName(s._1, s._2)} = $target; goto L_${s._1}\n")
-            sb.append(indent * 2 + s":: else -> ${getSchedVarName(s._1, s._2)} = $next; goto L_${s._1}\n")
-            sb.append(indent + s"fi;\n")
-          else
-            sb.append(indent + s"if\n")
-            sb.append(indent * 2 + s":: $guardVar > 0 -> $guardVar = $guardVar - 1; goto L_$target;\n")
-            sb.append(indent * 2 + s":: else -> goto L_$next;\n")
-            sb.append(indent + s"fi;\n")
-
-        case IRChoice(_, _, s, branches) =>
-          sb.append("if\n")
-          branches.foreach { b =>
-            if isParallel(instr) then
-              sb.append(indent * 2 + s":: true -> ${getSchedVarName(s._1, s._2)} = $b; goto L_${s._1}\n")
-            else
-              sb.append(indent * 2 + s":: true -> goto L_$b;\n")
-          }
+        case IRJumpGuard(_, _, _, next, guardVar, target, _) =>
+          sb.append(indent + "if\n")
+          sb.append(indent * 2 + s":: $guardVar > 0 -> $guardVar = $guardVar - 1; goto L_$target;\n")
+          sb.append(indent * 2 + s":: else -> ${resetScope(next)}goto L_$next;\n")
           sb.append(indent + "fi;\n")
 
-        case IRBranch(_, _, s, cases, otherwise) =>
-          if isParallel(instr) then
-            sb.append("if\n")
-            cases.foreach { c =>
-              otherwise match {
-                case Some(_) =>
-                  sb.append(indent * 2 + s":: ${getChannelName(c.queueName)} ? [${getMsgName(c.msg)}] ->\n")
-                  sb.append(indent * 3 + s"${getChannelName(c.queueName)} ? ${getMsgName(c.msg)};\n")
-                case None =>
-                  sb.append(indent * 2 + s":: ${getChannelName(c.queueName)} ? ${getMsgName(c.msg)} ->\n")
-              }
-              sb.append(indent * 3 + s"${getSchedVarName(s._1, s._2)} = ${c.bodyStart};\n")
-              sb.append(indent * 3 + s"atomic { recv_${getChannelName(c.queueName)}_${getMsgName(c.msg)} = true; }; \n")
-              sb.append(indent * 3 + s"goto L_${s._1};\n")
-            }
-            sb.append(indent + "fi;\n")
-          else
-            sb.append("if\n")
-            cases.foreach { c =>
-              otherwise match {
-                case Some(_) =>
-                  sb.append(indent * 2 + s":: ${getChannelName(c.queueName)} ? [${getMsgName(c.msg)}] ->\n")
-                  sb.append(indent * 3 + s"${getChannelName(c.queueName)} ? ${getMsgName(c.msg)};\n")
-                case None =>
-                  sb.append(indent * 2 + s":: ${getChannelName(c.queueName)} ? ${getMsgName(c.msg)} ->\n")
-              }
-              sb.append(indent * 3 + s"atomic { recv_${getChannelName(c.queueName)}_${getMsgName(c.msg)} = true; }; \n")
-              sb.append(indent * 3 + s"goto L_${c.bodyStart};\n")
-            }
-            otherwise match {
-              case Some(owStart) =>
-                sb.append(indent * 2 + s":: else ->\n")
-                sb.append(indent * 3 + s"goto L_$owStart;\n")
-              case None =>
-            }
-            sb.append(indent + "fi;\n")
+        case IRChoice(_, _, _, branches) =>
+          sb.append("if\n")
+          branches.foreach { b => sb.append(indent * 2 + s":: true -> goto L_$b;\n") }
+          sb.append(indent + "fi;\n")
+
+        case branch: IRBranch =>
+          sb.append("atomic {\n" + indent + "if\n")
+          branch.cases.foreach { c =>
+            val channel = getChannelName(c.queueName)
+            val message = getMsgName(c.msg)
+            sb.append(indent + s":: $channel ? $message ->\n")
+            sb.append(indent * 2 + s"recv_${channel}_$message = true; goto L_${c.bodyStart};\n")
+          }
+          branch.otherwise.foreach { target =>
+            sb.append(indent + s":: ${noMatchingHead(branch)} -> goto L_$target;\n")
+          }
+          sb.append(indent + "fi;\n}\n")
 
         case IRSkip(_, _, _, next) =>
           sb.append(s"skip; goto L_$next\n")
 
-        case IRParallelExec(schedulerPc, _, _, branches, breakExit) =>
-          parallelBlockNum += 1
-          sb.append("if\n")
-          var branchNumber = 1
-          branches.foreach { b =>
-            // Parallel branch choice
-            sb.append(indent * 2 + s":: ${getSchedVarName(schedulerPc, branchNumber)} != 0 ->\n")
+        case block: IRParallelExec =>
+          emitParallel(sb, name, instructions, block, resetScope)
 
-            // Set correct step for current branch
-            sb.append(indent * 3 + "if\n")
-            sb.append(indent * 3 + s":: ${getSchedVarName(schedulerPc, branchNumber)} == 1 -> goto L_$b\n")
-            // Traverse CFG until IRParallelEnd (BFS)
-            val branchStart = instructions(b)
-            val visited = mutable.Set[Int]()
-            val queue = mutable.Queue[Int]()
-            branchStart.successors.foreach { succ =>
-              if (!visited.contains(succ) && !branchStart.isInstanceOf[IRParallelEnd])
-                queue.enqueue(succ)
-            }
-            while (queue.nonEmpty) {
-              val succId = queue.dequeue()
-              if (!visited.contains(succId) && instructions.contains(succId)) {
-                visited.add(succId)
-                val nextInstr = instructions(succId)
-                sb.append(indent * 3 + s":: ${getSchedVarName(schedulerPc, branchNumber)} == ${nextInstr.id} -> goto L_${nextInstr.id}\n")
-
-                nextInstr.successors.foreach { succ =>
-                  if (!visited.contains(succ) && !nextInstr.isInstanceOf[IRParallelEnd])
-                    queue.enqueue(succ)
-                }
-              }
-            }
-            branchNumber += 1
-            sb.append(indent * 3 + "fi\n")
-          }
-          sb.append(indent * 2 + s":: else -> goto L_$breakExit\n")
-          sb.append(indent + "fi;\n")
-
-        case IRParallelEnd(_, _, s, joinPc) =>
-          sb.append(s"${getSchedVarName(s._1, s._2)} = 0; goto L_${s._1}\n")
+        case _: IRParallelEnd => throw new IllegalArgumentException(s"parallel end $id outside a branch")
 
         case IREnd(_, _, _) =>
           sb.append(s"goto L_END_ACTOR_$name\n")
@@ -252,6 +172,85 @@ class Promela extends TargetTranslator {
     finishedProperties = finishedProperties :+ s"(${name}_finished == true)"
     sb.append("}\n")
     sb.toString()
+  }
+
+  private def noMatchingHead(branch: IRBranch): String = {
+    val matches = branch.cases.map(c => s"${getChannelName(c.queueName)} ? [${getMsgName(c.msg)}]")
+    if matches.isEmpty then "true" else matches.mkString("!(", " || ", ")")
+  }
+
+  private def emitParallel(sb: StringBuilder, actor: String, instructions: collection.Map[Int, IRInstruction],
+                           block: IRParallelExec, resetScope: Int => String): Unit = {
+    val branches = block.branches.zipWithIndex.map { (start, i) =>
+      val pc = branchPc(actor, block.id, i + 1)
+      (pc, start, branchInstructions(instructions, start, block.breakExit))
+    }
+    sb.append("atomic {\n")
+    branches.zipWithIndex.foreach { case ((pc, start, _), i) =>
+      val marker = if i == 0 then s" /* TVL step L_${block.id} */" else ""
+      sb.append(indent + s"$pc = $start;$marker\n")
+    }
+    if branches.isEmpty then sb.append(indent + s"skip; /* TVL step L_${block.id} */\n")
+    sb.append(s"}; /* TVL end step */\n${dispatcher(block.id)}:\ndo\n")
+
+    // The guard carries the IR edge for source traces, including choices with identical guards
+    def option(id: Int, next: Option[Int], guard: String, action: String): Unit = {
+      val edge = next.fold(s"L_$id")(n => s"L_$id -> L_$n")
+      sb.append(indent + ":: atomic {\n")
+      sb.append(indent * 2 + s"($guard) -> /* TVL step $edge */\n")
+      sb.append(indent * 2 + action + "\n")
+      sb.append(indent + "} /* TVL end step */\n")
+    }
+
+    branches.foreach { (pc, _, nodes) =>
+      nodes.foreach { instr =>
+        val at = s"$pc == ${instr.id}"
+        def step(target: Int, guard: String = "", effect: String = ""): Unit = {
+          val enabled = if guard.isEmpty then at else s"$at && $guard"
+          val move = if target == block.breakExit then s"goto L_$target;" else s"$pc = $target;"
+          option(instr.id, Some(target), enabled, effect + resetScope(target) + move)
+        }
+        def receive(q: String, m: String, next: Int): Unit = {
+          val channel = getChannelName(q)
+          val message = getMsgName(m)
+          step(next, s"$channel ? [$message]", s"$channel ? $message; recv_${channel}_$message = true; ")
+        }
+        instr match {
+          case IRQueuePush(_, _, _, next, q, m) =>
+            val channel = getChannelName(q)
+            val message = getMsgName(m)
+            step(next, s"len($channel) < $channelSizeLimit", s"$channel ! $message; send_${channel}_$message = true; ")
+          case IRQueuePop(_, _, _, next, q, m) => receive(q, m, next)
+          case IRJump(_, _, _, target) => step(target)
+          case IRJumpGuard(_, _, _, next, counter, target, _) =>
+            step(target, s"$counter > 0", s"$counter = $counter - 1; ")
+            step(next, s"$counter == 0")
+          case IRChoice(_, _, _, alternatives) =>
+            alternatives.foreach(target => step(target))
+          case branch: IRBranch =>
+            branch.cases.foreach(c => receive(c.queueName, c.msg, c.bodyStart))
+            branch.otherwise.foreach(target => step(target, noMatchingHead(branch)))
+          case IRSkip(_, _, _, next) => step(next)
+          case _: IRParallelEnd => () // The join below waits for every branch to reach its end
+          case _: IREnd => option(instr.id, None, at, s"goto L_END_ACTOR_$actor;")
+          case _: IRParallelExec => throw new IllegalArgumentException("nested parallel blocks are forbidden")
+        }
+      }
+    }
+
+    val ends = branches.map { (pc, _, nodes) => (pc, nodes.collect { case e: IRParallelEnd => e.id }) }
+    val join = s"${resetScope(block.breakExit)}goto L_${block.breakExit};"
+    ends match {
+      case Nil => option(block.id, Some(block.breakExit), "true", join)
+      case (firstPc, firstEnds) :: rest if firstEnds.nonEmpty && rest.forall(_._2.nonEmpty) =>
+        val otherEnds = rest.map { (pc, ids) => ids.map(id => s"$pc == $id").mkString("(", " || ", ")") }
+        firstEnds.foreach { end =>
+          val guard = (s"$firstPc == $end" :: otherEnds).mkString(" && ")
+          option(end, Some(block.breakExit), guard, join)
+        }
+      case _ => sb.append(indent + ":: false\n") // A branch with no reachable barrier disables the join
+    }
+    sb.append("od;\n")
   }
 
   override def logicIsSupported(logic: String): Boolean =
@@ -271,7 +270,11 @@ class Promela extends TargetTranslator {
       if (label == "ACTOR_END") {
         s"(${actor}_finished == true)"
       } else {
-        s"$actor@$label"
+        val branch = for
+          id <- userLabels.get(actor).flatMap(_.get(label))
+          (fork, arm) <- branchPositions.get((actor, id))
+        yield s"($actor@${dispatcher(fork)} && ${branchPc(actor, fork, arm)} == $id)"
+        branch.getOrElse(s"$actor@$label")
       }
     })
     s"ltl $name { $spinFormula }"

@@ -1,7 +1,7 @@
 package Translator.Target
 
 import Translator.Frontend.{Mangling, UserSpec}
-import Translator.IR.{IRBranch, IRInstruction, IRJumpGuard, IRParallelExec, IRQueuePop, IRQueuePush}
+import Translator.IR.{IRBranch, IRInstruction, IRJumpGuard, IRParallelEnd, IRParallelExec, IRQueuePop, IRQueuePush}
 import Translator.Mapping.SourceMapper
 
 import scala.collection.mutable
@@ -87,17 +87,58 @@ trait TargetTranslator:
     }.toSet.toList.sorted
   def getSchedVarName(parallelBlockNum: Int, branchNum: Int): String =
     s"sched_block${parallelBlockNum}_branch$branchNum"
+
+  protected var branchPositions = Map.empty[(String, Int), (Int, Int)]
+  private var sharedIds = Set.empty[Int]
+  protected def idInActor(actor: String, id: Int): String =
+    if sharedIds.contains(id) then s"${id}__${actor}" else id.toString
+  protected def instructionLabel(actor: String, id: Int): String = s"L_${idInActor(actor, id)}"
+
+  protected def indexInstructions(actors: mutable.Map[String, mutable.Map[Int, IRInstruction]]): Unit = {
+    // TVL-generated PCs are globally unique, but a TVIR file can number each actor independently
+    val nodes = for
+      (actor, instructions) <- actors.toList.sortBy(_._1)
+      i <- instructions.values.toList.sortBy(_.id)
+    yield (actor, i)
+    sharedIds = nodes.groupMapReduce(_._2.id)(_ => 1)(_ + _).collect { case (id, count) if count > 1 => id }.toSet
+    branchPositions = nodes.collect { case (actor, i) if isParallel(i) => (actor, i.id) -> i.scheduler }.toMap
+    for (actor, i) <- nodes do
+      getMapper.add(instructionLabel(actor, i.id), i.lineNumber)
+  }
+
   // Guard vars for loops
   def collectGuardVars(instrs: Iterable[IRInstruction]): Set[(String, Int)] = {
     instrs.collect {
       case IRJumpGuard(_, _, _, _, v, _, i) => (v, i)
     }.toSet
   }
-  // Scheduler vars for parallel blocks
-  def collectSchedVars(instrs: Iterable[IRInstruction]): List[(Int, Int)] = {
+  // Each branch starts at its first IR instruction
+  def collectSchedVars(instrs: Iterable[IRInstruction]): List[(Int, List[Int])] = {
     instrs.collect {
-      case IRParallelExec(schedulerPc, _, _, b, _) => (schedulerPc, b.size)
-    }.toList
+      case p: IRParallelExec => (p.id, p.branches)
+    }.toList.sortBy(_._1)
+  }
+  /** Reachable instructions in one parallel branch, up to its barrier or a break */
+  protected def branchInstructions(instructions: collection.Map[Int, IRInstruction], start: Int, breakExit: Int): List[IRInstruction] = {
+    val visited = mutable.LinkedHashSet.empty[Int]
+    val pending = mutable.Queue(start)
+    while pending.nonEmpty do
+      val pc = pending.dequeue()
+      if pc != breakExit && visited.add(pc) then
+        val instr = instructions(pc)
+        if !instr.isInstanceOf[IRParallelEnd] then pending.enqueueAll(instr.successors)
+    visited.toList.map(instructions)
+  }
+  /** Restore loop counters on exit, including those in a cancelled sibling branch */
+  protected def resetsByExit(instrs: Iterable[IRInstruction]): Map[Int, List[(String, Int)]] = {
+    val loops = instrs.collect { case g: IRJumpGuard => g }.toList
+    val loopResets = loops.map(g => g.next -> (g.guardVarName -> g.iterations))
+    val branchLoops = loops.groupBy(_.scheduler._1)
+    val parallelResets = for
+      p <- instrs.collect { case p: IRParallelExec => p }
+      loop <- branchLoops.getOrElse(p.id, Nil)
+    yield p.breakExit -> (loop.guardVarName -> loop.iterations)
+    (loopResets ++ parallelResets).groupMap(_._1)(_._2).view.mapValues(_.distinct.sorted).toMap
   }
   def isParallel(inst: IRInstruction): Boolean = inst.scheduler._1 != -1
   def getMsgDeliveredProperty: String // Part of validity property

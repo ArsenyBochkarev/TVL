@@ -1,6 +1,7 @@
 package Target
 
 import Translator.Frontend.{FrontendPipeline, FrontendResult, TVIRReader}
+import Translator.IR.{IRBranch, IRJump, IRJumpGuard, IRParallelExec, IRQueuePush}
 import Translator.Target.*
 import org.antlr.v4.runtime.CharStreams
 import org.scalatest.funsuite.AnyFunSuite
@@ -52,7 +53,7 @@ class TranslationRulesSpec extends AnyFunSuite {
            |specs { MsgDeliveredProperty; }
            |""".stripMargin, new PlusCal())
 
-      val steps = code.split("""\bgoto L_\d+;""").toList
+      val steps = code.split("""\bgoto (?:L_|TVLx_dispatch_)\d+;""").toList
       for (client <- List("Client1", "Client2")) {
         val channel = s"Q_Gateway_$client"
         val sent = s"send_${channel}_MSG_PayReq"
@@ -134,6 +135,92 @@ class TranslationRulesSpec extends AnyFunSuite {
     val code = promela(result)
     assert(code.contains(s"Aa:\nBB:\nL_${result.labels("A")("Aa")}:"))
     assert(code == promela(TVIRReader.fromTVIRString(result.toTVIRString)))
+  }
+
+  test("fork initializes each branch and break restores the counter of an interrupted sibling loop") {
+    val source = """module Cancel actor A {
+                   |  outer: repeat 2 {
+                   |    parallel { cancel: break } and { again: repeat 3 { skip } }
+                   |  }
+                   |}""".stripMargin
+    val model = FrontendPipeline.run(CharStreams.fromString(source), debug = false)
+    val actor = model.ir("A")
+    val jump = actor(model.labels("A")("cancel")).asInstanceOf[IRJump]
+    val loop = actor(model.labels("A")("again")).asInstanceOf[IRJumpGuard]
+    val parallel = actor(jump.scheduler._1).asInstanceOf[IRParallelExec]
+    val dir = Files.createTempDirectory("tvl-cancel")
+    try {
+      for ((target, assign) <- List((new Promela(), "="), (new PlusCal(), ":="))) {
+        target.setOutputFile(dir.resolve("Cancel.tla").toString)
+        val code = target.translate(model.ir)
+        val spin = target.isInstanceOf[Promela]
+        def branchPc(i: Int) = target.getSchedVarName(parallel.id, i) + (if spin then "_TVLx_A" else "")
+        val fork = code.split(s"(?m)^L_${parallel.id}:")(1).split(s"(?m)^TVLx_dispatch_${parallel.id}:", 2)(0)
+        for ((start, i) <- parallel.branches.zipWithIndex)
+          assert(fork.contains(s"${branchPc(i + 1)} $assign $start;"))
+        val guard = if spin then s"/* TVL step L_${jump.id} -> L_${parallel.breakExit} */"
+                    else s"await ${branchPc(jump.scheduler._2)} = ${jump.id};"
+        assert(code.contains(guard))
+        val step = code.substring(code.indexOf(guard) + guard.length).trim.linesIterator.next()
+        assert(step.contains(s"${loop.guardVarName} $assign 3;"))
+        assert(step.contains(s"goto L_${parallel.breakExit}"))
+      }
+    } finally {
+      Files.deleteIfExists(dir.resolve("Cancel.cfg"))
+      Files.delete(dir)
+    }
+  }
+
+  test("PlusCal emits a valid choice for parallel branches with a single position") {
+    val source = "module Simple actor A { parallel { break } and {} }"
+    val model = FrontendPipeline.run(CharStreams.fromString(source), debug = false)
+    val dir = Files.createTempDirectory("tvl-single-position")
+    try {
+      val target = new PlusCal()
+      target.setOutputFile(dir.resolve("Simple.tla").toString)
+      val choices = target.translate(model.ir).linesIterator.map(_.trim).filter(Set("either", "or", "end either;"))
+      assert(choices.toList == List("either", "or", "end either;"))
+    } finally {
+      Files.deleteIfExists(dir.resolve("Simple.cfg"))
+      Files.delete(dir)
+    }
+  }
+
+  test("Promela takes a matching receive or its fallback in one atomic step, including inside parallel") {
+    val alts = """receive alts { M from B => { skip } N from C => { skip } otherwise => { skip } }"""
+    for (body <- List(alts, s"parallel { $alts } and { skip }")) {
+      val source = s"module Choices actor A { $body } actor B {} actor C {}"
+      val model = FrontendPipeline.run(CharStreams.fromString(source), debug = false)
+      val branch = model.ir("A").values.collectFirst { case b: IRBranch => b }.get
+      val target = new Promela()
+      val code = target.translate(model.ir)
+      val options = code.split("atomic \\{").tail.map(_.takeWhile(_ != '}'))
+      val (scheduler, arm) = branch.scheduler
+      val parallel = scheduler != -1
+      val branchPc = s"${target.getSchedVarName(scheduler, arm)}_TVLx_A"
+      def advance(pc: Int): String = if parallel then s"$branchPc = $pc;" else s"goto L_$pc;"
+      for (c <- branch.cases) {
+        val q = target.getChannelName(c.queueName)
+        val m = target.getMsgName(c.msg)
+        assert(options.exists { step =>
+          step.contains(s"$q ? $m") && step.contains(s"recv_${q}_$m = true;") && step.contains(advance(c.bodyStart)) &&
+            (!parallel || step.contains(s"$branchPc == ${branch.id} && $q ? [$m]"))
+        })
+      }
+      assert(options.exists(s => s.contains("!(Q_A_B ? [MSG_M] || Q_A_C ? [MSG_N])") && s.contains(advance(branch.otherwise.get))))
+    }
+  }
+
+  test("a zero-capacity Promela channel blocks sends even with a waiting receiver") {
+    val source = "module Empty actor A { send M to B } actor B { receive M from A }"
+    val model = FrontendPipeline.run(CharStreams.fromString(source), debug = false)
+    val push = model.ir("A").values.collectFirst { case p: IRQueuePush => p }.get
+    val target = new Promela()
+    target.setChannelSizeLimit(0)
+    val code = target.translate(model.ir)
+    assert(code.contains(s"L_${push.id}: false;"))
+    assert(code.contains("Q_B_A ? MSG_M"))
+    assert(!code.contains("Q_B_A ! MSG_M"))
   }
 
   TestData.rules.foreach { tc =>

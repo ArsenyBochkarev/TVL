@@ -3,7 +3,7 @@ package Translator.Frontend
 import Grammar.TVLParser
 import Grammar.TVLParser.*
 import org.antlr.v4.runtime.*
-import org.antlr.v4.runtime.tree.{ParseTree, TerminalNode}
+import org.antlr.v4.runtime.tree.{ParseTree, TerminalNode, Trees}
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
@@ -56,6 +56,8 @@ object MacroExpansion {
   private case class Bounds(lo: BigInt, hi: BigInt) {
     def contains(i: BigInt): Boolean = lo <= i && i <= hi
     def values: Iterator[BigInt] = Iterator.iterate(lo)(_ + 1).takeWhile(_ <= hi)
+    def requireNonnegative(origin: Token): Unit =
+      if lo < 0 || hi < 0 then fail(origin, s"range $this requires nonnegative bounds")
     override def toString: String = s"$lo..$hi"
   }
 
@@ -85,8 +87,10 @@ object MacroExpansion {
         if ref.index_slot() != null then fail(ref.getStart, "an actor declaration requires a plain name")
         Option(d.family_range()).foreach { r =>
           val bounds = Bounds(evaluate(r.index_expr(0)), evaluate(r.index_expr(1)))
+          val cyclic = r.CYCLIC() != null
+          if !cyclic then bounds.requireNonnegative(r.getStart)
           if bounds.lo > bounds.hi then fail(r.getStart, s"empty index range $bounds for family $name")
-          families(name) = Family(name, r.name().getText, bounds, r.CYCLIC() != null)
+          families(name) = Family(name, r.name().getText, bounds, cyclic)
         }
       }
       declarations.filter(_.INSTANCE() != null).foreach { d =>
@@ -148,7 +152,7 @@ object MacroExpansion {
           visit(decl.actor_list(), scope)
         // The family index is in scope only in the common body
         val bodyScope = if selected eq decl then scope else Scope(actor = scope.actor)
-        indexedLabels(scope.actor) = collectIndexedLabels(selected.block(), bodyScope.bindings.keySet)
+        indexedLabels(scope.actor) = validateBlockAndCollectIndexedLabels(selected.block(), bodyScope.bindings.keySet)
         visit(selected.block(), bodyScope)
       catch case e: FrontendException =>
         throw new FrontendException(s"${e.getMessage} (in actor ${Mangling.display(scope.actor)})")
@@ -199,6 +203,7 @@ object MacroExpansion {
     }
 
     private def checkRange(f: Family, bounds: Bounds, origin: Token): Unit =
+      if !f.cyclic then bounds.requireNonnegative(origin)
       if bounds.lo <= bounds.hi then
         checkIndex(f, bounds.lo, origin)
         checkIndex(f, bounds.hi, origin)
@@ -206,10 +211,12 @@ object MacroExpansion {
     private def children(node: ParseTree): Iterator[ParseTree] =
       (0 until node.getChildCount).iterator.map(node.getChild)
 
-    // A branch introduces its index names even when its range yields no concrete copies
-    private def collectIndexedLabels(block: BlockContext, familyIndices: Set[String]): Set[String] = {
+    // Check source-level restrictions even in receive branches whose ranges produce no copies
+    private def validateBlockAndCollectIndexedLabels(block: BlockContext, familyIndices: Set[String]): Set[String] = {
       val names = Set.newBuilder[String]
       def scan(node: ParseTree, active: Set[String], copied: Boolean): Unit = node match {
+        case p: Parallel_stmtContext if Trees.getAncestors(p).asScala.exists(_.isInstanceOf[Parallel_stmtContext]) =>
+          fail(p.getStart, "nested parallel blocks are forbidden")
         case branch: Receive_caseContext =>
           val headers = branch.receive_header().asScala
           // A binder in the shared block must avoid the names reserved by any of its headers
@@ -223,7 +230,10 @@ object MacroExpansion {
             }
           }.toSet
           scan(branch.block(), nested, copied || headers.size > 1 || nested != active)
-        case label: Label_defContext if copied => names += label.getStart.getText
+        case label: Label_defContext =>
+          val name = label.getStart.getText
+          if name == "ACTOR_END" then fail(label.getStart, "ACTOR_END is reserved for actor termination")
+          if copied then names += name
         case _ => children(node).foreach(scan(_, active, copied))
       }
       scan(block, familyIndices, copied = false)
@@ -288,6 +298,7 @@ object MacroExpansion {
       val src = header.actor_name()
       val msgBinding = branchBinding(msg.index_slot(), outer)
       val srcBinding = branchBinding(src.index_slot(), outer)
+      msgBinding.foreach(_.bounds.requireNonnegative(msg.getStart))
       srcBinding.foreach(b => checkRange(family(src), b.bounds, src.getStart))
       val bindings = msgBinding.toList ++ srcBinding.toList
 
