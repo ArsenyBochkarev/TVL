@@ -1,6 +1,58 @@
-reactiveclass UDev (20) {
+// Set the capacity of both directed queues with the checker option -DK=<capacity>
+env int K = 20;
+
+abstract reactiveclass Endpoint (2) {
+    msgsrv sent() {}
+    msgsrv received() {}
+}
+
+// Each directed queue carries a single message type, so its length gives its full contents
+reactiveclass Queue (2) {
     knownrebecs {
-        Automount automount;
+        Endpoint producer;
+        Endpoint consumer;
+    }
+    statevars {
+        int length;
+        boolean waitingToSend;
+        boolean waitingToReceive;
+    }
+
+    Queue() {}
+
+    msgsrv put() {
+        if (length == K) {
+            waitingToSend = true;
+        } else {
+            if (waitingToReceive) {
+                waitingToReceive = false;
+                consumer.received();
+            } else {
+                length++;
+            }
+            producer.sent();
+        }
+    }
+
+    msgsrv take() {
+        if (length == 0) {
+            waitingToReceive = true;
+        } else {
+            if (waitingToSend) {
+                // A waiting send takes the slot released by this receive
+                waitingToSend = false;
+                producer.sent();
+            } else {
+                length--;
+            }
+            consumer.received();
+        }
+    }
+}
+
+reactiveclass UDev extends Endpoint (2) {
+    knownrebecs {
+        Queue added;
     }
 
     UDev() {
@@ -9,40 +61,74 @@ reactiveclass UDev (20) {
 
     msgsrv detect() {
         if (?(true, false)) {
-            automount.deviceAdded();
+            added.put();
+        } else {
+            self.detect();
         }
+    }
+
+    msgsrv sent() {
         self.detect();
     }
 }
 
-reactiveclass Automount (20) {
+reactiveclass Automount extends Endpoint (2) {
     knownrebecs {
-        FileManager fileManager;
+        Queue added;
+        Queue mountedDevices;
+    }
+    statevars {
+        boolean mounted;
     }
 
     Automount() {
-
+        self.start();
     }
 
-    msgsrv deviceAdded() {
+    msgsrv start() {
+        added.take();
+    }
+
+    msgsrv received() {
         if (?(true, false)) {
-            fileManager.deviceMounted();
+            mounted = !mounted;
+            mountedDevices.put();
+        } else {
+            added.take();
         }
+    }
+
+    msgsrv sent() {
+        added.take();
     }
 }
 
-reactiveclass FileManager (20) {
-
-    FileManager() {
-
+reactiveclass FileManager extends Endpoint (2) {
+    knownrebecs {
+        Queue mountedDevices;
+    }
+    statevars {
+        boolean notified;
     }
 
-    msgsrv deviceMounted() {
+    FileManager() {
+        self.start();
+    }
+
+    msgsrv start() {
+        mountedDevices.take();
+    }
+
+    msgsrv received() {
+        notified = !notified;
+        mountedDevices.take();
     }
 }
 
 main {
-    UDev udev(automount):();
-    Automount automount(fileManager):();
-    FileManager fileManager():();
+    UDev udev(added):();
+    Automount automount(added, mountedDevices):();
+    FileManager fileManager(mountedDevices):();
+    Queue added(udev, automount):();
+    Queue mountedDevices(automount, fileManager):();
 }

@@ -5,18 +5,18 @@ reactiveclass A (20) {
         D third;
     }
     statevars {
+        byte sent;
+        byte received;
         int[3] order;
-        boolean[4] pending;
         int position;
         boolean finished;
     }
 
     A() {
+        sent = 0;
+        received = 0;
         position = 0;
         finished = false;
-        for (int i = 0; i < 4; i++) {
-            pending[i] = false;
-        }
         self.startTour();
     }
 
@@ -36,27 +36,26 @@ reactiveclass A (20) {
         sendToken(order[0]);
     }
 
-    msgsrv token(int source) {
+    msgsrv token() {
         if (!finished) {
-            pending[source] = true;
-            advance();
-        }
-    }
-
-    void advance() {
-        while (!finished && pending[order[position]]) {
-            pending[order[position]] = false;
+            received++;
             position++;
             if (position == 3) {
                 finished = true;
-
+                self.idle();
             } else {
                 sendToken(order[position]);
             }
         }
     }
 
+    // Repeat the final state so RMC can check temporal properties after termination
+    msgsrv idle() {
+        self.idle();
+    }
+
     void sendToken(int target) {
+        sent++;
         if (target == 1) {
             first.token(0);
         } else if (target == 2) {
@@ -73,31 +72,33 @@ reactiveclass B (20) {
         C second;
     }
     statevars {
+        byte sent;
+        byte received;
         int parent;
-        int waiting;
         boolean started;
         boolean finished;
     }
 
     B() {
+        sent = 0;
+        received = 0;
         parent = -1;
-        waiting = -1;
         started = false;
         finished = false;
     }
 
     msgsrv token(int source) {
         if (!finished) {
+            received++;
             if (!started) {
                 started = true;
                 parent = source;
                 if (source == 0) {
-                    waiting = 2;
+                    sendToken(2);
                 } else {
-                    waiting = 0;
+                    sendToken(0);
                 }
-                sendToken(waiting);
-            } else if (source == waiting) {
+            } else {
                 sendToken(parent);
                 finished = true;
             }
@@ -105,8 +106,9 @@ reactiveclass B (20) {
     }
 
     void sendToken(int target) {
+        sent++;
         if (target == 0) {
-            first.token(1);
+            first.token();
         } else if (target == 2) {
             second.token(1);
         }
@@ -120,8 +122,9 @@ reactiveclass C (20) {
         D third;
     }
     statevars {
+        byte sent;
+        byte received;
         int[2] order;
-        boolean[4] pending;
         int position;
         boolean finished;
         int parent;
@@ -129,17 +132,17 @@ reactiveclass C (20) {
     }
 
     C() {
+        sent = 0;
+        received = 0;
         position = 0;
         finished = false;
-        for (int i = 0; i < 4; i++) {
-            pending[i] = false;
-        }
         parent = -1;
         started = false;
     }
 
     msgsrv token(int source) {
         if (!finished) {
+            received++;
             if (!started) {
                 started = true;
                 parent = source;
@@ -160,28 +163,21 @@ reactiveclass C (20) {
                 }
                 sendToken(order[0]);
             } else {
-                pending[source] = true;
-                advance();
-            }
-        }
-    }
-
-    void advance() {
-        while (!finished && pending[order[position]]) {
-            pending[order[position]] = false;
-            position++;
-            if (position == 2) {
-                finished = true;
-                sendToken(parent);
-            } else {
-                sendToken(order[position]);
+                position++;
+                if (position == 2) {
+                    sendToken(parent);
+                    finished = true;
+                } else {
+                    sendToken(order[position]);
+                }
             }
         }
     }
 
     void sendToken(int target) {
+        sent++;
         if (target == 0) {
-            first.token(2);
+            first.token();
         } else if (target == 1) {
             second.token(2);
         } else if (target == 3) {
@@ -196,31 +192,33 @@ reactiveclass D (20) {
         C second;
     }
     statevars {
+        byte sent;
+        byte received;
         int parent;
-        int waiting;
         boolean started;
         boolean finished;
     }
 
     D() {
+        sent = 0;
+        received = 0;
         parent = -1;
-        waiting = -1;
         started = false;
         finished = false;
     }
 
     msgsrv token(int source) {
         if (!finished) {
+            received++;
             if (!started) {
                 started = true;
                 parent = source;
                 if (source == 0) {
-                    waiting = 2;
+                    sendToken(2);
                 } else {
-                    waiting = 0;
+                    sendToken(0);
                 }
-                sendToken(waiting);
-            } else if (source == waiting) {
+            } else {
                 sendToken(parent);
                 finished = true;
             }
@@ -228,8 +226,9 @@ reactiveclass D (20) {
     }
 
     void sendToken(int target) {
+        sent++;
         if (target == 0) {
-            first.token(3);
+            first.token();
         } else if (target == 2) {
             second.token(3);
         }

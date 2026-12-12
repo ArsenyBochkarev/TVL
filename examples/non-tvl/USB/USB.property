@@ -1,0 +1,9 @@
+property {
+ define {
+  trigger = automount.mounted;
+  response = fileManager.notified;
+ }
+ LTL {
+  NotifyAfterMount: G (((trigger && X (!trigger)) || (!trigger && X (trigger))) -> ((response -> F (!response)) && (!response -> F (response))));
+ }
+}

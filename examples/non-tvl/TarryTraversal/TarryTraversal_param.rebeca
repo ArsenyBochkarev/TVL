@@ -5,11 +5,12 @@ reactiveclass Node (20) {
         Node third;
     }
     statevars {
+        byte sent;
+        byte received;
         int id;
         int degree;
         int[3] neighbors;
         int[3] order;
-        boolean[4] pending;
         int parent;
         int length;
         int position;
@@ -18,10 +19,8 @@ reactiveclass Node (20) {
     }
 
     Node(int nodeId, int count, int n1, int n2, int n3, boolean initiator) {
-        self.start(nodeId, count, n1, n2, n3, initiator);
-    }
-
-    msgsrv start(int nodeId, int count, int n1, int n2, int n3, boolean initiator) {
+        sent = 0;
+        received = 0;
         id = nodeId;
         degree = count;
         neighbors[0] = n1;
@@ -32,21 +31,32 @@ reactiveclass Node (20) {
         position = 0;
         started = false;
         finished = false;
-        for (int i = 0; i < 4; i++) {
-            pending[i] = false;
-        }
         if (initiator) {
-            begin(-1, ?(0, 1, 2), ?(true, false));
+            self.startTour();
         }
+    }
+
+    msgsrv startTour() {
+        begin(-1, ?(0, 1, 2), ?(true, false));
     }
 
     msgsrv token(int source) {
         if (!finished) {
+            received++;
             if (!started) {
                 begin(source, ?(0, 1, 2), ?(true, false));
             } else {
-                pending[source] = true;
-                advance();
+                position++;
+                if (position < length) {
+                    sendToken(order[position]);
+                } else {
+                    finished = true;
+                    if (parent >= 0) {
+                        sendToken(parent);
+                    } else {
+                        self.idle();
+                    }
+                }
             }
         }
     }
@@ -79,21 +89,13 @@ reactiveclass Node (20) {
         sendToken(order[position]);
     }
 
-    void advance() {
-        while (!finished && pending[order[position]]) {
-            pending[order[position]] = false;
-            position++;
-            if (position == length) {
-                finished = true;
-                if (parent >= 0) {
-                    sendToken(parent);
-                }
-            } else {
-                sendToken(order[position]);
-            }
-        }
+    // Repeat the final state so RMC can check temporal properties after termination
+    msgsrv idle() {
+        self.idle();
     }
+
     void sendToken(int target) {
+        sent++;
         if (target == neighbors[0]) {
             first.token(id);
         } else if (target == neighbors[1]) {
