@@ -1,0 +1,20 @@
+Actor: Receiver
+  11: IRQueuePush(11,15,(-1,-1),12,Q[Sender][Receiver],Ready)
+  12: IRQueuePop(12,16,(-1,-1),13,Q[Receiver][Sender],Data)
+  13: IRQueuePop(13,16,(-1,-1),14,Q[Receiver][Sender],Data)
+  14: IRQueuePush(14,17,(-1,-1),15,Q[Sender][Receiver],Ack)
+  15: IREnd(15,18,(-1,-1))
+
+Actor: Sender
+  1: IRQueuePush(1,6,(-1,-1),2,Q[Receiver][Sender],Data)
+  2: IRQueuePush(2,6,(-1,-1),3,Q[Receiver][Sender],Data)
+  3: IRBranch(3,7,(-1,-1),List(QueueCondition(Q[Sender][Receiver],Ready,6)),Some(8))
+  5: IRQueuePop(5,11,(-1,-1),10,Q[Sender][Receiver],Ack)
+  6: IRSkip(6,8,(-1,-1),7)
+  7: IRJump(7,7,(-1,-1),5)
+  8: IRSkip(8,9,(-1,-1),9)
+  9: IRJump(9,9,(-1,-1),5)
+  10: IREnd(10,12,(-1,-1))
+
+User specs:
+  ltl BothFinish: F (Sender.ACTOR_END && Receiver.ACTOR_END)

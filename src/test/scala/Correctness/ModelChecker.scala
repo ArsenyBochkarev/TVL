@@ -52,7 +52,12 @@ private object ModelChecker extends Assertions {
         val expectedStatus = if holds then List(0) else List(12, 13)
         val output = run("tlc", "-workers", "1", target)(expectedStatus*)
         if holds then assert(output.contains("No error has been found"), output)
-        else assert(output.contains("Temporal properties were violated") || output.contains("Invariant") && output.contains("is violated"), output)
+        else {
+          val temporalViolation = output.contains("Temporal properties were violated") ||
+            output.linesIterator.exists(_.matches("""Error: Temporal property .+ was violated\."""))
+          val invariantViolation = output.contains("Invariant") && output.contains("is violated")
+          assert(temporalViolation || invariantViolation, output)
+        }
       }
     } finally {
       Using.resource(Files.walk(dir))(_.iterator.asScala.toList.reverse.foreach(Files.delete))
