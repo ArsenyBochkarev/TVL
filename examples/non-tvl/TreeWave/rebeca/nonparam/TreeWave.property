@@ -1,0 +1,12 @@
+property {
+    // The controller consumes two requests and sends one reply to each leaf.
+    define {
+        allDone = a.gotReply && b.received == 2 && c.gotReply;
+        emptyQueues = a.sent + b.sent + c.sent == a.received + b.received + c.received;
+    }
+    LTL {
+        FinishingProperty: F (allDone);
+        ValidityProperty: G (allDone -> emptyQueues);
+        MsgDeliveredProperty: G (F (emptyQueues));
+    }
+}

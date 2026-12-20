@@ -1,0 +1,12 @@
+property {
+    // Each sender can mark at most one message. The two loss flags toggle on report and receipt.
+    define {
+        balanced = client1.markedSends + client2.markedSends + gateway.markedSends + broker.markedSends + processor.markedSends ==
+                   client1.markedReceives + client2.markedReceives + gateway.markedReceives + broker.markedReceives + processor.markedReceives;
+        notified = processor.firstLossReported == client1.lossDetected;
+    }
+    LTL {
+        MsgDeliveredProperty: G (F (balanced));
+        LossDetected: G (F (notified));
+    }
+}

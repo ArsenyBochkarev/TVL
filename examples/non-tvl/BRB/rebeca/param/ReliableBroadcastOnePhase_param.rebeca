@@ -5,6 +5,7 @@ reactiveclass Initiator (20) {
         Peer third;
     }
     statevars {
+        boolean sentInit;
         int echoes;
         boolean finished;
     }
@@ -17,6 +18,7 @@ reactiveclass Initiator (20) {
         echoes = 0;
         finished = false;
         if (?(true, false)) {
+            sentInit = true;
             first.init();
             second.init();
             third.init();
@@ -101,7 +103,14 @@ reactiveclass Peer (20) {
     }
 }
 
+// Keep terminal states observable to RMC without sending protocol messages.
+reactiveclass Idle (2) {
+    Idle() { self.idle(); }
+    msgsrv idle() { self.idle(); }
+}
+
 main {
+    Idle idleActor():();
     Initiator n1(n2, n3, n4):();
     Peer n2(n1, n3, n4):();
     Peer n3(n1, n2, n4):();

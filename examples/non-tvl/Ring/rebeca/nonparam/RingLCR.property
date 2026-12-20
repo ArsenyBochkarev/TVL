@@ -1,0 +1,18 @@
+property {
+    // An execution with no active node does not require a leader.
+    define {
+        uniqueLeader = !((r1.elected && (r2.elected || r3.elected || r4.elected)) ||
+                         (r2.elected && (r3.elected || r4.elected)) || (r3.elected && r4.elected));
+        someLeader = r1.elected || r2.elected || r3.elected || r4.elected;
+        maxLeader = r4.elected;
+        allDone = r1.finished && r2.finished && r3.finished && r4.finished;
+        someActive = r1.active || r2.active || r3.active || r4.active;
+        maxActive = r4.active;
+    }
+    LTL {
+        SingleLeader: G (uniqueLeader);
+        LeaderElected: G (someActive -> F (someLeader));
+        MaxIdWins: G (maxActive -> F (maxLeader));
+        ProtocolFinishes: G (someActive -> F (allDone));
+    }
+}

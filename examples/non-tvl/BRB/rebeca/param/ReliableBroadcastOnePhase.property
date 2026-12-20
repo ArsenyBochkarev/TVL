@@ -1,0 +1,13 @@
+property {
+    // The initiator can choose to skip the broadcast.
+    define {
+        sentInit = n1.sentInit;
+        someDone = n1.finished || n2.finished || n3.finished || n4.finished;
+        allDone = n1.finished && n2.finished && n3.finished && n4.finished;
+    }
+    LTL {
+        Relay: G (someDone -> F (allDone));
+        Correctness: G (sentInit -> F (allDone));
+        Unforgeability: G ((!sentInit) -> (!someDone));
+    }
+}

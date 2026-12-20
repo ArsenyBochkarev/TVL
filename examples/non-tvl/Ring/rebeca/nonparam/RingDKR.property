@@ -1,0 +1,16 @@
+property {
+    // The winning identifier is accepted at phase 4. Only its owner is elected.
+    define {
+        uniqueLeader = !((r1.elected && (r2.elected || r3.elected || r4.elected)) ||
+                         (r2.elected && (r3.elected || r4.elected)) || (r3.elected && r4.elected));
+        someLeader = r1.elected || r2.elected || r3.elected || r4.elected;
+        maxLeader = r4.elected;
+        allDone = r1.phase == 4 && r2.phase == 4 && r3.phase == 4 && r4.phase == 4;
+    }
+    LTL {
+        SingleLeader: G (uniqueLeader);
+        LeaderElected: F (someLeader);
+        MaxIdIsLeader: F (maxLeader);
+        ProtocolFinishes: F (allDone);
+    }
+}

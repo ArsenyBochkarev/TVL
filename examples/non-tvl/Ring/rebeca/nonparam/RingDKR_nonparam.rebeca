@@ -4,6 +4,7 @@ reactiveclass R1 (20) {
     }
     statevars {
         int phase;
+        boolean elected;
         int first;
     }
 
@@ -57,6 +58,7 @@ reactiveclass R1 (20) {
         if (phase == 0 || phase == 3) {
             next.win(value);
             if (phase == 3) {
+                elected = (value == 1);
                 phase = 4;
             } else {
                 phase = 3;
@@ -71,6 +73,7 @@ reactiveclass R2 (20) {
     }
     statevars {
         int phase;
+        boolean elected;
         int first;
     }
 
@@ -124,6 +127,7 @@ reactiveclass R2 (20) {
         if (phase == 0 || phase == 3) {
             next.win(value);
             if (phase == 3) {
+                elected = (value == 2);
                 phase = 4;
             } else {
                 phase = 3;
@@ -138,6 +142,7 @@ reactiveclass R3 (20) {
     }
     statevars {
         int phase;
+        boolean elected;
         int first;
     }
 
@@ -191,6 +196,7 @@ reactiveclass R3 (20) {
         if (phase == 0 || phase == 3) {
             next.win(value);
             if (phase == 3) {
+                elected = (value == 3);
                 phase = 4;
             } else {
                 phase = 3;
@@ -205,6 +211,7 @@ reactiveclass R4 (20) {
     }
     statevars {
         int phase;
+        boolean elected;
         int first;
     }
 
@@ -258,6 +265,7 @@ reactiveclass R4 (20) {
         if (phase == 0 || phase == 3) {
             next.win(value);
             if (phase == 3) {
+                elected = (value == 4);
                 phase = 4;
             } else {
                 phase = 3;
@@ -266,7 +274,14 @@ reactiveclass R4 (20) {
     }
 }
 
+// Keep terminal states observable to RMC without sending protocol messages.
+reactiveclass Idle (2) {
+    Idle() { self.idle(); }
+    msgsrv idle() { self.idle(); }
+}
+
 main {
+    Idle idleActor():();
     R1 r1(r2):();
     R2 r2(r3):();
     R3 r3(r4):();

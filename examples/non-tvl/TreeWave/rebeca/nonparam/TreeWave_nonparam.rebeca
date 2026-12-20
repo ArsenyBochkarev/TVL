@@ -2,16 +2,24 @@ reactiveclass A (20) {
     knownrebecs {
         Controller controller;
     }
+    statevars {
+        int sent;
+        int received;
+        boolean gotReply;
+    }
 
     A() {
         self.start();
     }
 
     msgsrv start() {
+        sent++;
         controller.tok();
     }
 
     msgsrv tok() {
+        received++;
+        gotReply = true;
     }
 }
 
@@ -19,16 +27,24 @@ reactiveclass C (20) {
     knownrebecs {
         Controller controller;
     }
+    statevars {
+        int sent;
+        int received;
+        boolean gotReply;
+    }
 
     C() {
         self.start();
     }
 
     msgsrv start() {
+        sent++;
         controller.tok();
     }
 
     msgsrv tok() {
+        received++;
+        gotReply = true;
     }
 }
 
@@ -40,6 +56,7 @@ reactiveclass Controller (20) {
     statevars {
         int received;
         boolean aFirst;
+        int sent;
     }
 
     Controller() {
@@ -53,6 +70,7 @@ reactiveclass Controller (20) {
         }
         received++;
         if (received == 2) {
+            sent = sent + 2;
             if (aFirst) {
                 a.tok();
                 c.tok();
@@ -64,7 +82,14 @@ reactiveclass Controller (20) {
     }
 }
 
+// Keep terminal states observable to RMC without sending protocol messages.
+reactiveclass Idle (2) {
+    Idle() { self.idle(); }
+    msgsrv idle() { self.idle(); }
+}
+
 main {
+    Idle idleActor():();
     A a(b):();
     C c(b):();
     Controller b(a, c):();

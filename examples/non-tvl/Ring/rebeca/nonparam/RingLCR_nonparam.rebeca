@@ -174,7 +174,14 @@ reactiveclass R4 (20) {
     }
 }
 
+// Keep terminal states observable to RMC without sending protocol messages.
+reactiveclass Idle (2) {
+    Idle() { self.idle(); }
+    msgsrv idle() { self.idle(); }
+}
+
 main {
+    Idle idleActor():();
     R1 r1(r2):();
     R2 r2(r3):();
     R3 r3(r4):();

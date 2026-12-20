@@ -5,6 +5,7 @@ reactiveclass Node (20) {
     statevars {
         int rank;
         int phase;
+        boolean elected;
         int first;
     }
 
@@ -59,6 +60,7 @@ reactiveclass Node (20) {
         if (phase == 0 || phase == 3) {
             next.win(value);
             if (phase == 3) {
+                elected = (value == rank);
                 phase = 4;
             } else {
                 phase = 3;
@@ -67,7 +69,14 @@ reactiveclass Node (20) {
     }
 }
 
+// Keep terminal states observable to RMC without sending protocol messages.
+reactiveclass Idle (2) {
+    Idle() { self.idle(); }
+    msgsrv idle() { self.idle(); }
+}
+
 main {
+    Idle idleActor():();
     Node r1(r2):(1);
     Node r2(r3):(2);
     Node r3(r4):(3);
