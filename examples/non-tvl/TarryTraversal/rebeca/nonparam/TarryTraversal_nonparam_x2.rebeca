@@ -1,0 +1,443 @@
+reactiveclass A (20) {
+    knownrebecs {
+        B1 first;
+        C second;
+        D1 third;
+    }
+    statevars {
+        byte sent;
+        byte received;
+        int[3] order;
+        int position;
+        boolean finished;
+    }
+
+    A() {
+        sent = 0;
+        received = 0;
+        position = 0;
+        finished = false;
+        self.startTour();
+    }
+
+    msgsrv startTour() {
+        order[0] = 1;
+        order[1] = 2;
+        order[2] = 3;
+        int chosen = ?(0, 1, 2);
+        int swap = order[0];
+        order[0] = order[chosen];
+        order[chosen] = swap;
+        if (?(true, false)) {
+            swap = order[1];
+            order[1] = order[2];
+            order[2] = swap;
+        }
+        sendToken(order[0]);
+    }
+
+    msgsrv token() {
+        if (!finished) {
+            received++;
+            position++;
+            if (position == 3) {
+                finished = true;
+                self.idle();
+            } else {
+                sendToken(order[position]);
+            }
+        }
+    }
+
+    // Repeat the final state so RMC can check temporal properties after termination
+    msgsrv idle() {
+        self.idle();
+    }
+
+    void sendToken(int target) {
+        sent++;
+        if (target == 1) {
+            first.token(0);
+        } else if (target == 2) {
+            second.token(0);
+        } else if (target == 3) {
+            third.token(0);
+        }
+    }
+}
+
+reactiveclass B1 (20) {
+    knownrebecs {
+        A first;
+        B2 second;
+    }
+    statevars {
+        byte sent;
+        byte received;
+        int parent;
+        boolean started;
+        boolean finished;
+    }
+
+    B1() {
+        sent = 0;
+        received = 0;
+        parent = -1;
+        started = false;
+        finished = false;
+    }
+
+    msgsrv token(int source) {
+        if (!finished) {
+            received++;
+            if (!started) {
+                started = true;
+                parent = source;
+                if (source == 0) {
+                    sendToken(2);
+                } else {
+                    sendToken(0);
+                }
+            } else {
+                sendToken(parent);
+                finished = true;
+            }
+        }
+    }
+
+    void sendToken(int target) {
+        sent++;
+        if (target == 0) {
+            first.token();
+        } else if (target == 2) {
+            second.token(1);
+        }
+    }
+}
+
+reactiveclass B2 (20) {
+    knownrebecs {
+        B1 first;
+        B3 second;
+    }
+    statevars {
+        byte sent;
+        byte received;
+        int parent;
+        boolean started;
+        boolean finished;
+    }
+
+    B2() {
+        sent = 0;
+        received = 0;
+        parent = -1;
+        started = false;
+        finished = false;
+    }
+
+    msgsrv token(int source) {
+        if (!finished) {
+            received++;
+            if (!started) {
+                started = true;
+                parent = source;
+                if (source == 1) {
+                    sendToken(3);
+                } else {
+                    sendToken(1);
+                }
+            } else {
+                sendToken(parent);
+                finished = true;
+            }
+        }
+    }
+
+    void sendToken(int target) {
+        sent++;
+        if (target == 1) {
+            first.token(2);
+        } else if (target == 3) {
+            second.token(2);
+        }
+    }
+}
+
+reactiveclass B3 (20) {
+    knownrebecs {
+        B2 first;
+        C second;
+    }
+    statevars {
+        byte sent;
+        byte received;
+        int parent;
+        boolean started;
+        boolean finished;
+    }
+
+    B3() {
+        sent = 0;
+        received = 0;
+        parent = -1;
+        started = false;
+        finished = false;
+    }
+
+    msgsrv token(int source) {
+        if (!finished) {
+            received++;
+            if (!started) {
+                started = true;
+                parent = source;
+                if (source == 2) {
+                    sendToken(4);
+                } else {
+                    sendToken(2);
+                }
+            } else {
+                sendToken(parent);
+                finished = true;
+            }
+        }
+    }
+
+    void sendToken(int target) {
+        sent++;
+        if (target == 2) {
+            first.token(3);
+        } else if (target == 4) {
+            second.token(3);
+        }
+    }
+}
+
+reactiveclass C (20) {
+    knownrebecs {
+        A first;
+        B3 second;
+        D3 third;
+    }
+    statevars {
+        byte sent;
+        byte received;
+        int[2] order;
+        int position;
+        boolean finished;
+        int parent;
+        boolean started;
+    }
+
+    C() {
+        sent = 0;
+        received = 0;
+        position = 0;
+        finished = false;
+        parent = -1;
+        started = false;
+    }
+
+    msgsrv token(int source) {
+        if (!finished) {
+            received++;
+            if (!started) {
+                started = true;
+                parent = source;
+                if (parent == 0) {
+                    order[0] = 3;
+                    order[1] = 5;
+                } else if (parent == 3) {
+                    order[0] = 0;
+                    order[1] = 5;
+                } else {
+                    order[0] = 0;
+                    order[1] = 3;
+                }
+                if (?(true, false)) {
+                    int swap = order[0];
+                    order[0] = order[1];
+                    order[1] = swap;
+                }
+                sendToken(order[0]);
+            } else {
+                position++;
+                if (position == 2) {
+                    sendToken(parent);
+                    finished = true;
+                } else {
+                    sendToken(order[position]);
+                }
+            }
+        }
+    }
+
+    void sendToken(int target) {
+        sent++;
+        if (target == 0) {
+            first.token();
+        } else if (target == 3) {
+            second.token(4);
+        } else if (target == 5) {
+            third.token(4);
+        }
+    }
+}
+
+reactiveclass D3 (20) {
+    knownrebecs {
+        D2 first;
+        C second;
+    }
+    statevars {
+        byte sent;
+        byte received;
+        int parent;
+        boolean started;
+        boolean finished;
+    }
+
+    D3() {
+        sent = 0;
+        received = 0;
+        parent = -1;
+        started = false;
+        finished = false;
+    }
+
+    msgsrv token(int source) {
+        if (!finished) {
+            received++;
+            if (!started) {
+                started = true;
+                parent = source;
+                if (source == 6) {
+                    sendToken(4);
+                } else {
+                    sendToken(6);
+                }
+            } else {
+                sendToken(parent);
+                finished = true;
+            }
+        }
+    }
+
+    void sendToken(int target) {
+        sent++;
+        if (target == 6) {
+            first.token(5);
+        } else if (target == 4) {
+            second.token(5);
+        }
+    }
+}
+
+reactiveclass D2 (20) {
+    knownrebecs {
+        D1 first;
+        D3 second;
+    }
+    statevars {
+        byte sent;
+        byte received;
+        int parent;
+        boolean started;
+        boolean finished;
+    }
+
+    D2() {
+        sent = 0;
+        received = 0;
+        parent = -1;
+        started = false;
+        finished = false;
+    }
+
+    msgsrv token(int source) {
+        if (!finished) {
+            received++;
+            if (!started) {
+                started = true;
+                parent = source;
+                if (source == 7) {
+                    sendToken(5);
+                } else {
+                    sendToken(7);
+                }
+            } else {
+                sendToken(parent);
+                finished = true;
+            }
+        }
+    }
+
+    void sendToken(int target) {
+        sent++;
+        if (target == 7) {
+            first.token(6);
+        } else if (target == 5) {
+            second.token(6);
+        }
+    }
+}
+
+reactiveclass D1 (20) {
+    knownrebecs {
+        A first;
+        D2 second;
+    }
+    statevars {
+        byte sent;
+        byte received;
+        int parent;
+        boolean started;
+        boolean finished;
+    }
+
+    D1() {
+        sent = 0;
+        received = 0;
+        parent = -1;
+        started = false;
+        finished = false;
+    }
+
+    msgsrv token(int source) {
+        if (!finished) {
+            received++;
+            if (!started) {
+                started = true;
+                parent = source;
+                if (source == 0) {
+                    sendToken(6);
+                } else {
+                    sendToken(0);
+                }
+            } else {
+                sendToken(parent);
+                finished = true;
+            }
+        }
+    }
+
+    void sendToken(int target) {
+        sent++;
+        if (target == 0) {
+            first.token();
+        } else if (target == 6) {
+            second.token(7);
+        }
+    }
+}
+
+main {
+    A a(b1, c, d1):();
+    B1 b1(a, b2):();
+    B2 b2(b1, b3):();
+    B3 b3(b2, c):();
+    C c(a, b3, d3):();
+    D3 d3(d2, c):();
+    D2 d2(d1, d3):();
+    D1 d1(a, d2):();
+}

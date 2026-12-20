@@ -1,0 +1,976 @@
+module AMQP
+
+actor Client1 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { detect_loss: send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client2 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client3 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client4 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client5 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client6 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client7 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client8 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client9 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client10 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client11 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+actor Client12 {
+    send PayReq to Gateway
+    receive Ack from Broker
+    repeat {
+        receive alts {
+            Processed from Broker => {
+                send Thanks to Gateway
+                break
+            }
+            Lost from Broker      => { send PayReq to Gateway }
+            Ack from Broker       => { skip }
+        }
+    }
+}
+
+// Rotate priority until a client finishes, then restart at client 1.
+actor Gateway {
+    repeat 12 {
+        repeat {
+            receive alts {
+                PayReq from Client1 => { send Client1_PayReq to Broker }
+                Thanks from Client1 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client2 => { send Client2_PayReq to Broker }
+                Thanks from Client2 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client3 => { send Client3_PayReq to Broker }
+                Thanks from Client3 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client4 => { send Client4_PayReq to Broker }
+                Thanks from Client4 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client5 => { send Client5_PayReq to Broker }
+                Thanks from Client5 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client6 => { send Client6_PayReq to Broker }
+                Thanks from Client6 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client7 => { send Client7_PayReq to Broker }
+                Thanks from Client7 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client8 => { send Client8_PayReq to Broker }
+                Thanks from Client8 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client9 => { send Client9_PayReq to Broker }
+                Thanks from Client9 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client10 => { send Client10_PayReq to Broker }
+                Thanks from Client10 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client11 => { send Client11_PayReq to Broker }
+                Thanks from Client11 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+            receive alts {
+                PayReq from Client12 => { send Client12_PayReq to Broker }
+                Thanks from Client12 => { break }
+                otherwise => {
+                    receive alts {
+                        PayReq from Client1 => { send Client1_PayReq to Broker }
+                        Thanks from Client1 => { break }
+                        PayReq from Client2 => { send Client2_PayReq to Broker }
+                        Thanks from Client2 => { break }
+                        PayReq from Client3 => { send Client3_PayReq to Broker }
+                        Thanks from Client3 => { break }
+                        PayReq from Client4 => { send Client4_PayReq to Broker }
+                        Thanks from Client4 => { break }
+                        PayReq from Client5 => { send Client5_PayReq to Broker }
+                        Thanks from Client5 => { break }
+                        PayReq from Client6 => { send Client6_PayReq to Broker }
+                        Thanks from Client6 => { break }
+                        PayReq from Client7 => { send Client7_PayReq to Broker }
+                        Thanks from Client7 => { break }
+                        PayReq from Client8 => { send Client8_PayReq to Broker }
+                        Thanks from Client8 => { break }
+                        PayReq from Client9 => { send Client9_PayReq to Broker }
+                        Thanks from Client9 => { break }
+                        PayReq from Client10 => { send Client10_PayReq to Broker }
+                        Thanks from Client10 => { break }
+                        PayReq from Client11 => { send Client11_PayReq to Broker }
+                        Thanks from Client11 => { break }
+                        PayReq from Client12 => { send Client12_PayReq to Broker }
+                        Thanks from Client12 => { break }
+                    }
+                }
+            }
+        }
+    }
+    send Thanks to Broker
+}
+
+actor Broker {
+    repeat {
+        receive alts {
+            Client1_PayReq from Gateway => {
+                send Client1_PayReq to PayProcessor
+                send Ack to Client1
+            }
+            Client2_PayReq from Gateway => {
+                send Client2_PayReq to PayProcessor
+                send Ack to Client2
+            }
+            Client3_PayReq from Gateway => {
+                send Client3_PayReq to PayProcessor
+                send Ack to Client3
+            }
+            Client4_PayReq from Gateway => {
+                send Client4_PayReq to PayProcessor
+                send Ack to Client4
+            }
+            Client5_PayReq from Gateway => {
+                send Client5_PayReq to PayProcessor
+                send Ack to Client5
+            }
+            Client6_PayReq from Gateway => {
+                send Client6_PayReq to PayProcessor
+                send Ack to Client6
+            }
+            Client7_PayReq from Gateway => {
+                send Client7_PayReq to PayProcessor
+                send Ack to Client7
+            }
+            Client8_PayReq from Gateway => {
+                send Client8_PayReq to PayProcessor
+                send Ack to Client8
+            }
+            Client9_PayReq from Gateway => {
+                send Client9_PayReq to PayProcessor
+                send Ack to Client9
+            }
+            Client10_PayReq from Gateway => {
+                send Client10_PayReq to PayProcessor
+                send Ack to Client10
+            }
+            Client11_PayReq from Gateway => {
+                send Client11_PayReq to PayProcessor
+                send Ack to Client11
+            }
+            Client12_PayReq from Gateway => {
+                send Client12_PayReq to PayProcessor
+                send Ack to Client12
+            }
+            Thanks from Gateway => {
+                send Thanks to PayProcessor
+                break
+            }
+            otherwise => {
+                receive alts {
+                    Client1_PayReq from Gateway => {
+                        send Client1_PayReq to PayProcessor
+                        send Ack to Client1
+                    }
+                    Client2_PayReq from Gateway => {
+                        send Client2_PayReq to PayProcessor
+                        send Ack to Client2
+                    }
+                    Client3_PayReq from Gateway => {
+                        send Client3_PayReq to PayProcessor
+                        send Ack to Client3
+                    }
+                    Client4_PayReq from Gateway => {
+                        send Client4_PayReq to PayProcessor
+                        send Ack to Client4
+                    }
+                    Client5_PayReq from Gateway => {
+                        send Client5_PayReq to PayProcessor
+                        send Ack to Client5
+                    }
+                    Client6_PayReq from Gateway => {
+                        send Client6_PayReq to PayProcessor
+                        send Ack to Client6
+                    }
+                    Client7_PayReq from Gateway => {
+                        send Client7_PayReq to PayProcessor
+                        send Ack to Client7
+                    }
+                    Client8_PayReq from Gateway => {
+                        send Client8_PayReq to PayProcessor
+                        send Ack to Client8
+                    }
+                    Client9_PayReq from Gateway => {
+                        send Client9_PayReq to PayProcessor
+                        send Ack to Client9
+                    }
+                    Client10_PayReq from Gateway => {
+                        send Client10_PayReq to PayProcessor
+                        send Ack to Client10
+                    }
+                    Client11_PayReq from Gateway => {
+                        send Client11_PayReq to PayProcessor
+                        send Ack to Client11
+                    }
+                    Client12_PayReq from Gateway => {
+                        send Client12_PayReq to PayProcessor
+                        send Ack to Client12
+                    }
+                    Thanks from Gateway => {
+                        send Thanks to PayProcessor
+                        break
+                    }
+                    Client1_Processed from PayProcessor => { send Processed to Client1 }
+                    Client1_Lost from PayProcessor => { send Lost to Client1 }
+                    Client1_TryAgain from PayProcessor => { send Client1_PayReq to PayProcessor }
+                    Client2_Processed from PayProcessor => { send Processed to Client2 }
+                    Client2_Lost from PayProcessor => { send Lost to Client2 }
+                    Client2_TryAgain from PayProcessor => { send Client2_PayReq to PayProcessor }
+                    Client3_Processed from PayProcessor => { send Processed to Client3 }
+                    Client3_Lost from PayProcessor => { send Lost to Client3 }
+                    Client3_TryAgain from PayProcessor => { send Client3_PayReq to PayProcessor }
+                    Client4_Processed from PayProcessor => { send Processed to Client4 }
+                    Client4_Lost from PayProcessor => { send Lost to Client4 }
+                    Client4_TryAgain from PayProcessor => { send Client4_PayReq to PayProcessor }
+                    Client5_Processed from PayProcessor => { send Processed to Client5 }
+                    Client5_Lost from PayProcessor => { send Lost to Client5 }
+                    Client5_TryAgain from PayProcessor => { send Client5_PayReq to PayProcessor }
+                    Client6_Processed from PayProcessor => { send Processed to Client6 }
+                    Client6_Lost from PayProcessor => { send Lost to Client6 }
+                    Client6_TryAgain from PayProcessor => { send Client6_PayReq to PayProcessor }
+                    Client7_Processed from PayProcessor => { send Processed to Client7 }
+                    Client7_Lost from PayProcessor => { send Lost to Client7 }
+                    Client7_TryAgain from PayProcessor => { send Client7_PayReq to PayProcessor }
+                    Client8_Processed from PayProcessor => { send Processed to Client8 }
+                    Client8_Lost from PayProcessor => { send Lost to Client8 }
+                    Client8_TryAgain from PayProcessor => { send Client8_PayReq to PayProcessor }
+                    Client9_Processed from PayProcessor => { send Processed to Client9 }
+                    Client9_Lost from PayProcessor => { send Lost to Client9 }
+                    Client9_TryAgain from PayProcessor => { send Client9_PayReq to PayProcessor }
+                    Client10_Processed from PayProcessor => { send Processed to Client10 }
+                    Client10_Lost from PayProcessor => { send Lost to Client10 }
+                    Client10_TryAgain from PayProcessor => { send Client10_PayReq to PayProcessor }
+                    Client11_Processed from PayProcessor => { send Processed to Client11 }
+                    Client11_Lost from PayProcessor => { send Lost to Client11 }
+                    Client11_TryAgain from PayProcessor => { send Client11_PayReq to PayProcessor }
+                    Client12_Processed from PayProcessor => { send Processed to Client12 }
+                    Client12_Lost from PayProcessor => { send Lost to Client12 }
+                    Client12_TryAgain from PayProcessor => { send Client12_PayReq to PayProcessor }
+                }
+            }
+        }
+        receive alts {
+            Client1_Processed from PayProcessor => { send Processed to Client1 }
+            Client1_Lost from PayProcessor => { send Lost to Client1 }
+            Client1_TryAgain from PayProcessor => { send Client1_PayReq to PayProcessor }
+            Client2_Processed from PayProcessor => { send Processed to Client2 }
+            Client2_Lost from PayProcessor => { send Lost to Client2 }
+            Client2_TryAgain from PayProcessor => { send Client2_PayReq to PayProcessor }
+            Client3_Processed from PayProcessor => { send Processed to Client3 }
+            Client3_Lost from PayProcessor => { send Lost to Client3 }
+            Client3_TryAgain from PayProcessor => { send Client3_PayReq to PayProcessor }
+            Client4_Processed from PayProcessor => { send Processed to Client4 }
+            Client4_Lost from PayProcessor => { send Lost to Client4 }
+            Client4_TryAgain from PayProcessor => { send Client4_PayReq to PayProcessor }
+            Client5_Processed from PayProcessor => { send Processed to Client5 }
+            Client5_Lost from PayProcessor => { send Lost to Client5 }
+            Client5_TryAgain from PayProcessor => { send Client5_PayReq to PayProcessor }
+            Client6_Processed from PayProcessor => { send Processed to Client6 }
+            Client6_Lost from PayProcessor => { send Lost to Client6 }
+            Client6_TryAgain from PayProcessor => { send Client6_PayReq to PayProcessor }
+            Client7_Processed from PayProcessor => { send Processed to Client7 }
+            Client7_Lost from PayProcessor => { send Lost to Client7 }
+            Client7_TryAgain from PayProcessor => { send Client7_PayReq to PayProcessor }
+            Client8_Processed from PayProcessor => { send Processed to Client8 }
+            Client8_Lost from PayProcessor => { send Lost to Client8 }
+            Client8_TryAgain from PayProcessor => { send Client8_PayReq to PayProcessor }
+            Client9_Processed from PayProcessor => { send Processed to Client9 }
+            Client9_Lost from PayProcessor => { send Lost to Client9 }
+            Client9_TryAgain from PayProcessor => { send Client9_PayReq to PayProcessor }
+            Client10_Processed from PayProcessor => { send Processed to Client10 }
+            Client10_Lost from PayProcessor => { send Lost to Client10 }
+            Client10_TryAgain from PayProcessor => { send Client10_PayReq to PayProcessor }
+            Client11_Processed from PayProcessor => { send Processed to Client11 }
+            Client11_Lost from PayProcessor => { send Lost to Client11 }
+            Client11_TryAgain from PayProcessor => { send Client11_PayReq to PayProcessor }
+            Client12_Processed from PayProcessor => { send Processed to Client12 }
+            Client12_Lost from PayProcessor => { send Lost to Client12 }
+            Client12_TryAgain from PayProcessor => { send Client12_PayReq to PayProcessor }
+            otherwise => {
+                receive alts {
+                    Client1_PayReq from Gateway => {
+                        send Client1_PayReq to PayProcessor
+                        send Ack to Client1
+                    }
+                    Client2_PayReq from Gateway => {
+                        send Client2_PayReq to PayProcessor
+                        send Ack to Client2
+                    }
+                    Client3_PayReq from Gateway => {
+                        send Client3_PayReq to PayProcessor
+                        send Ack to Client3
+                    }
+                    Client4_PayReq from Gateway => {
+                        send Client4_PayReq to PayProcessor
+                        send Ack to Client4
+                    }
+                    Client5_PayReq from Gateway => {
+                        send Client5_PayReq to PayProcessor
+                        send Ack to Client5
+                    }
+                    Client6_PayReq from Gateway => {
+                        send Client6_PayReq to PayProcessor
+                        send Ack to Client6
+                    }
+                    Client7_PayReq from Gateway => {
+                        send Client7_PayReq to PayProcessor
+                        send Ack to Client7
+                    }
+                    Client8_PayReq from Gateway => {
+                        send Client8_PayReq to PayProcessor
+                        send Ack to Client8
+                    }
+                    Client9_PayReq from Gateway => {
+                        send Client9_PayReq to PayProcessor
+                        send Ack to Client9
+                    }
+                    Client10_PayReq from Gateway => {
+                        send Client10_PayReq to PayProcessor
+                        send Ack to Client10
+                    }
+                    Client11_PayReq from Gateway => {
+                        send Client11_PayReq to PayProcessor
+                        send Ack to Client11
+                    }
+                    Client12_PayReq from Gateway => {
+                        send Client12_PayReq to PayProcessor
+                        send Ack to Client12
+                    }
+                    Thanks from Gateway => {
+                        send Thanks to PayProcessor
+                        break
+                    }
+                    Client1_Processed from PayProcessor => { send Processed to Client1 }
+                    Client1_Lost from PayProcessor => { send Lost to Client1 }
+                    Client1_TryAgain from PayProcessor => { send Client1_PayReq to PayProcessor }
+                    Client2_Processed from PayProcessor => { send Processed to Client2 }
+                    Client2_Lost from PayProcessor => { send Lost to Client2 }
+                    Client2_TryAgain from PayProcessor => { send Client2_PayReq to PayProcessor }
+                    Client3_Processed from PayProcessor => { send Processed to Client3 }
+                    Client3_Lost from PayProcessor => { send Lost to Client3 }
+                    Client3_TryAgain from PayProcessor => { send Client3_PayReq to PayProcessor }
+                    Client4_Processed from PayProcessor => { send Processed to Client4 }
+                    Client4_Lost from PayProcessor => { send Lost to Client4 }
+                    Client4_TryAgain from PayProcessor => { send Client4_PayReq to PayProcessor }
+                    Client5_Processed from PayProcessor => { send Processed to Client5 }
+                    Client5_Lost from PayProcessor => { send Lost to Client5 }
+                    Client5_TryAgain from PayProcessor => { send Client5_PayReq to PayProcessor }
+                    Client6_Processed from PayProcessor => { send Processed to Client6 }
+                    Client6_Lost from PayProcessor => { send Lost to Client6 }
+                    Client6_TryAgain from PayProcessor => { send Client6_PayReq to PayProcessor }
+                    Client7_Processed from PayProcessor => { send Processed to Client7 }
+                    Client7_Lost from PayProcessor => { send Lost to Client7 }
+                    Client7_TryAgain from PayProcessor => { send Client7_PayReq to PayProcessor }
+                    Client8_Processed from PayProcessor => { send Processed to Client8 }
+                    Client8_Lost from PayProcessor => { send Lost to Client8 }
+                    Client8_TryAgain from PayProcessor => { send Client8_PayReq to PayProcessor }
+                    Client9_Processed from PayProcessor => { send Processed to Client9 }
+                    Client9_Lost from PayProcessor => { send Lost to Client9 }
+                    Client9_TryAgain from PayProcessor => { send Client9_PayReq to PayProcessor }
+                    Client10_Processed from PayProcessor => { send Processed to Client10 }
+                    Client10_Lost from PayProcessor => { send Lost to Client10 }
+                    Client10_TryAgain from PayProcessor => { send Client10_PayReq to PayProcessor }
+                    Client11_Processed from PayProcessor => { send Processed to Client11 }
+                    Client11_Lost from PayProcessor => { send Lost to Client11 }
+                    Client11_TryAgain from PayProcessor => { send Client11_PayReq to PayProcessor }
+                    Client12_Processed from PayProcessor => { send Processed to Client12 }
+                    Client12_Lost from PayProcessor => { send Lost to Client12 }
+                    Client12_TryAgain from PayProcessor => { send Client12_PayReq to PayProcessor }
+                }
+            }
+        }
+    }
+}
+
+actor PayProcessor {
+    repeat {
+        receive alts {
+            Client1_PayReq from Broker => {
+                choose {
+                    report_loss: send Client1_Lost to Broker
+                } or {
+                    send Client1_TryAgain to Broker
+                } or {
+                    send Client1_Processed to Broker
+                }
+            }
+            Client2_PayReq from Broker => {
+                choose {
+                    send Client2_Lost to Broker
+                } or {
+                    send Client2_TryAgain to Broker
+                } or {
+                    send Client2_Processed to Broker
+                }
+            }
+            Client3_PayReq from Broker => {
+                choose {
+                    send Client3_Lost to Broker
+                } or {
+                    send Client3_TryAgain to Broker
+                } or {
+                    send Client3_Processed to Broker
+                }
+            }
+            Client4_PayReq from Broker => {
+                choose {
+                    send Client4_Lost to Broker
+                } or {
+                    send Client4_TryAgain to Broker
+                } or {
+                    send Client4_Processed to Broker
+                }
+            }
+            Client5_PayReq from Broker => {
+                choose {
+                    send Client5_Lost to Broker
+                } or {
+                    send Client5_TryAgain to Broker
+                } or {
+                    send Client5_Processed to Broker
+                }
+            }
+            Client6_PayReq from Broker => {
+                choose {
+                    send Client6_Lost to Broker
+                } or {
+                    send Client6_TryAgain to Broker
+                } or {
+                    send Client6_Processed to Broker
+                }
+            }
+            Client7_PayReq from Broker => {
+                choose {
+                    send Client7_Lost to Broker
+                } or {
+                    send Client7_TryAgain to Broker
+                } or {
+                    send Client7_Processed to Broker
+                }
+            }
+            Client8_PayReq from Broker => {
+                choose {
+                    send Client8_Lost to Broker
+                } or {
+                    send Client8_TryAgain to Broker
+                } or {
+                    send Client8_Processed to Broker
+                }
+            }
+            Client9_PayReq from Broker => {
+                choose {
+                    send Client9_Lost to Broker
+                } or {
+                    send Client9_TryAgain to Broker
+                } or {
+                    send Client9_Processed to Broker
+                }
+            }
+            Client10_PayReq from Broker => {
+                choose {
+                    send Client10_Lost to Broker
+                } or {
+                    send Client10_TryAgain to Broker
+                } or {
+                    send Client10_Processed to Broker
+                }
+            }
+            Client11_PayReq from Broker => {
+                choose {
+                    send Client11_Lost to Broker
+                } or {
+                    send Client11_TryAgain to Broker
+                } or {
+                    send Client11_Processed to Broker
+                }
+            }
+            Client12_PayReq from Broker => {
+                choose {
+                    send Client12_Lost to Broker
+                } or {
+                    send Client12_TryAgain to Broker
+                } or {
+                    send Client12_Processed to Broker
+                }
+            }
+            Thanks from Broker => { break }
+        }
+    }
+}
+
+specs {
+    MsgDeliveredProperty;
+    ltl LossDetectionProperty: "G (PayProcessor.report_loss -> F Client1.detect_loss)";
+}

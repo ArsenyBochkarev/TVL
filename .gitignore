@@ -59,7 +59,7 @@ src/main/scala/Grammar/*.interp
 docs/examples/*/states/*
 states/*
 *.pml
-!/examples/non-tvl/*/*.pml
+!/examples/non-tvl/*/promela/*/*.pml
 *.pml.trail
 pan
 pan.c
@@ -88,6 +88,7 @@ __tlacache__
 .tlacache
 *.cfg
 !/examples/non-tvl/*/pluscal/*/*.tla
+!/examples/non-tvl/*/pluscal/*/legacy/*.tla
 !/examples/non-tvl/*/pluscal/*/*.cfg
 *.old
 *.bin

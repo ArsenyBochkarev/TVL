@@ -1,0 +1,193 @@
+module TarryTraversal
+
+// Paths A-B1-B2-B3-C and A-D1-D2-D3-C, plus the direct edge A-C.
+
+actor A {
+    choose {
+        send TOK to B1
+        receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+        choose {
+            send TOK to C
+            receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+
+            send TOK to D1
+        } or {
+            send TOK to D1
+            receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+            send TOK to C
+        }
+    } or {
+        send TOK to C
+        receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+        choose {
+            send TOK to B1
+            receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+            send TOK to D1
+        } or {
+            send TOK to D1
+            receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+            send TOK to B1
+        }
+    } or {
+        send TOK to D1
+        receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+        choose {
+            send TOK to B1
+            receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+            send TOK to C
+        } or {
+            send TOK to C
+            receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+            send TOK to B1
+        }
+    }
+    receive alts { TOK from B1 => TOK from C => TOK from D1 => { skip } }
+    decide: skip
+}
+
+actor B1 {
+    receive alts {
+        TOK from A => {
+            send TOK to B2
+            receive alts { TOK from A => TOK from B2 => { skip } }
+            send TOK to A
+        }
+        TOK from B2 => {
+            send TOK to A
+            receive alts { TOK from A => TOK from B2 => { skip } }
+            send TOK to B2
+        }
+    }
+}
+
+actor B2 {
+    receive alts {
+        TOK from B1 => {
+            send TOK to B3
+            receive alts { TOK from B1 => TOK from B3 => { skip } }
+            send TOK to B1
+        }
+        TOK from B3 => {
+            send TOK to B1
+            receive alts { TOK from B1 => TOK from B3 => { skip } }
+            send TOK to B3
+        }
+    }
+}
+
+actor B3 {
+    receive alts {
+        TOK from B2 => {
+            send TOK to C
+            receive alts { TOK from B2 => TOK from C => { skip } }
+            send TOK to B2
+        }
+        TOK from C => {
+            send TOK to B2
+            receive alts { TOK from B2 => TOK from C => { skip } }
+            send TOK to C
+        }
+    }
+}
+
+actor C {
+    receive alts {
+        TOK from A => {
+            choose {
+                send TOK to B3
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to D3
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to A
+            } or {
+                send TOK to D3
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to B3
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to A
+            }
+        }
+        TOK from B3 => {
+            choose {
+                send TOK to A
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to D3
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to B3
+            } or {
+                send TOK to D3
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to A
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to B3
+            }
+        }
+        TOK from D3 => {
+            choose {
+                send TOK to A
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to B3
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                done: send TOK to D3
+            } or {
+                send TOK to B3
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to A
+                receive alts { TOK from A => TOK from B3 => TOK from D3 => { skip } }
+                send TOK to D3
+            }
+        }
+    }
+}
+
+actor D3 {
+    receive alts {
+        TOK from D2 => {
+            send TOK to C
+            receive alts { TOK from D2 => TOK from C => { skip } }
+            send TOK to D2
+        }
+        TOK from C => {
+            send TOK to D2
+            receive alts { TOK from D2 => TOK from C => { skip } }
+            send TOK to C
+        }
+    }
+}
+
+actor D2 {
+    receive alts {
+        TOK from D1 => {
+            send TOK to D3
+            receive alts { TOK from D1 => TOK from D3 => { skip } }
+            send TOK to D1
+        }
+        TOK from D3 => {
+            send TOK to D1
+            receive alts { TOK from D1 => TOK from D3 => { skip } }
+            send TOK to D3
+        }
+    }
+}
+
+actor D1 {
+    receive alts {
+        TOK from A => {
+            send TOK to D2
+            receive alts { TOK from A => TOK from D2 => { skip } }
+            send TOK to A
+        }
+        TOK from D2 => {
+            send TOK to A
+            receive alts { TOK from A => TOK from D2 => { skip } }
+            send TOK to D2
+        }
+    }
+}
+
+specs {
+    FinishingProperty;
+    MsgDeliveredProperty;
+    ValidityProperty;
+    ltl Correctness: "G (A.ACTOR_END -> (B1.ACTOR_END && B2.ACTOR_END && B3.ACTOR_END && C.ACTOR_END && D3.ACTOR_END && D2.ACTOR_END && D1.ACTOR_END))";
+}

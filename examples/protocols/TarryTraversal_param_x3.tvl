@@ -1,0 +1,119 @@
+module TarryTraversal
+
+// Paths A-B1-B2-B3-B4-B5-C and A-D1-D2-D3-D4-D5-C, plus the direct edge A-C.
+// Cyclic indices follow A-B1-B2-B3-B4-B5-C-D5-D4-D3-D2-D1-A.
+
+actors [i in 1..12 cyclic] N {
+    receive alts {
+        TOK from N[i-1] => {
+            send TOK to N[i+1]
+            receive alts { TOK from N[i-1] => TOK from N[i+1] => { skip } }
+            send TOK to N[i-1]
+        }
+        TOK from N[i+1] => {
+            send TOK to N[i-1]
+            receive alts { TOK from N[i-1] => TOK from N[i+1] => { skip } }
+            send TOK to N[i+1]
+        }
+    }
+}
+
+instance A of N[1] {
+    choose {
+        send TOK to N[2]
+        receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+        choose {
+            send TOK to C
+            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+
+            send TOK to N[12]
+        } or {
+            send TOK to N[12]
+            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+            send TOK to C
+        }
+    } or {
+        send TOK to C
+        receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+        choose {
+            send TOK to N[2]
+            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+            send TOK to N[12]
+        } or {
+            send TOK to N[12]
+            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+            send TOK to N[2]
+        }
+    } or {
+        send TOK to N[12]
+        receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+        choose {
+            send TOK to N[2]
+            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+            send TOK to C
+        } or {
+            send TOK to C
+            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+            send TOK to N[2]
+        }
+    }
+    receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
+    decide: skip
+}
+
+instance C of N[7] {
+    receive alts {
+        TOK from A => {
+            choose {
+                send TOK to N[6]
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to N[8]
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to A
+            } or {
+                send TOK to N[8]
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to N[6]
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to A
+            }
+        }
+        TOK from N[6] => {
+            choose {
+                send TOK to A
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to N[8]
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to N[6]
+            } or {
+                send TOK to N[8]
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to A
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to N[6]
+            }
+        }
+        TOK from N[8] => {
+            choose {
+                send TOK to A
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to N[6]
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                done: send TOK to N[8]
+            } or {
+                send TOK to N[6]
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to A
+                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
+                send TOK to N[8]
+            }
+        }
+    }
+}
+
+specs {
+    FinishingProperty;
+    MsgDeliveredProperty;
+    ValidityProperty;
+    ltl Correctness: "G (A.ACTOR_END -> (N[2].ACTOR_END && N[3].ACTOR_END && N[4].ACTOR_END && N[5].ACTOR_END && N[6].ACTOR_END && C.ACTOR_END && N[8].ACTOR_END && N[9].ACTOR_END && N[10].ACTOR_END && N[11].ACTOR_END && N[12].ACTOR_END))";
+}

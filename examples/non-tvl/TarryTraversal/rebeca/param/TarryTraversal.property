@@ -1,0 +1,17 @@
+property {
+    define {
+        aDone = a.finished;
+        othersDone = b.finished && c.finished && d.finished;
+        allDone = a.finished && b.finished && c.finished && d.finished;
+        // The traversal sends finitely many tokens and every receive consumes one
+        emptyQueues =
+            a.sent + b.sent + c.sent + d.sent ==
+            a.received + b.received + c.received + d.received;
+    }
+    LTL {
+        Correctness: G (aDone -> othersDone);
+        FinishingProperty: F (allDone);
+        MsgDeliveredProperty: G (F (emptyQueues));
+        ValidityProperty: G (allDone -> emptyQueues);
+    }
+}

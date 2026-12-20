@@ -1,0 +1,292 @@
+// K is the capacity of each directed queue in the protocol
+env int K = 20;
+env int INIT = 1;
+env int ECHO = 2;
+env int VOTE = 3;
+
+abstract reactiveclass Participant (1) {
+    knownrebecs { Network network; }
+    statevars {
+        int id;
+        int currentKind;
+        int received;
+        boolean fallback;
+        boolean finished;
+    }
+
+    void initialize(int rank) {
+        id = rank;
+        currentKind = 0;
+        received = 0;
+        fallback = false;
+        finished = false;
+    }
+
+    void multicast(int kind) {
+        currentKind = kind;
+        network.broadcast(id, kind);
+    }
+
+    void collect(int kind) {
+        currentKind = kind;
+        received = 0;
+        network.receive(id, kind);
+    }
+
+    msgsrv sent() {
+        if (currentKind == INIT) {
+            fallback = ?(true, false);
+            if (fallback) { collect(VOTE); }
+            else { collect(ECHO); }
+        } else if (currentKind == ECHO) {
+            collect(ECHO);
+        } else if (!fallback) {
+            collect(VOTE);
+        } else if (id == 0) {
+            // Each further vote triggers another multicast in the initiator's fallback
+            network.receive(id, VOTE);
+        } else {
+            finished = true;
+            network.ended();
+        }
+    }
+
+    msgsrv receivedOne() {
+        if (currentKind == INIT) {
+            multicast(ECHO);
+        } else {
+            received++;
+            if (received < 6) {
+                network.receive(id, currentKind);
+            } else if (currentKind == ECHO || fallback) {
+                multicast(VOTE);
+            } else {
+                finished = true;
+                network.ended();
+            }
+        }
+    }
+}
+
+reactiveclass Initiator extends Participant (1) {
+    Initiator() {
+        initialize(0);
+        self.start();
+    }
+    msgsrv start() { multicast(INIT); }
+}
+
+reactiveclass N2 extends Participant (1) {
+    N2() {
+        initialize(1);
+        self.start();
+    }
+    msgsrv start() {
+        fallback = ?(true, false);
+        if (fallback) { collect(VOTE); }
+        else { collect(INIT); }
+    }
+}
+
+reactiveclass N3 extends Participant (1) {
+    N3() {
+        initialize(2);
+        self.start();
+    }
+    msgsrv start() {
+        fallback = ?(true, false);
+        if (fallback) { collect(VOTE); }
+        else { collect(INIT); }
+    }
+}
+
+reactiveclass N4 extends Participant (1) {
+    N4() {
+        initialize(3);
+        self.start();
+    }
+    msgsrv start() {
+        fallback = ?(true, false);
+        if (fallback) { collect(VOTE); }
+        else { collect(INIT); }
+    }
+}
+
+reactiveclass N5 extends Participant (1) {
+    N5() {
+        initialize(4);
+        self.start();
+    }
+    msgsrv start() {
+        fallback = ?(true, false);
+        if (fallback) { collect(VOTE); }
+        else { collect(INIT); }
+    }
+}
+
+reactiveclass N6 extends Participant (1) {
+    N6() {
+        initialize(5);
+        self.start();
+    }
+    msgsrv start() {
+        fallback = ?(true, false);
+        if (fallback) { collect(VOTE); }
+        else { collect(INIT); }
+    }
+}
+
+reactiveclass N7 extends Participant (1) {
+    N7() {
+        initialize(6);
+        self.start();
+    }
+    msgsrv start() {
+        fallback = ?(true, false);
+        if (fallback) { collect(VOTE); }
+        else { collect(INIT); }
+    }
+}
+
+reactiveclass N8 extends Participant (1) {
+    N8() {
+        initialize(7);
+        self.start();
+    }
+    msgsrv start() {
+        fallback = ?(true, false);
+        if (fallback) { collect(VOTE); }
+        else { collect(INIT); }
+    }
+}
+
+// Each participant has one outstanding send or receive
+// Its completion handler registers the next operation or reports that it finished
+reactiveclass Network (8) {
+    knownrebecs {
+        Participant n1;
+        Participant n2;
+        Participant n3;
+        Participant n4;
+        Participant n5;
+        Participant n6;
+        Participant n7;
+        Participant n8;
+    }
+    statevars {
+        // Only the 56 links between distinct nodes are used
+        // Peers send at most one ECHO and one VOTE per link
+        // The initiator can send one INIT and at most 2 fallback VOTEs per link
+        byte[64][7] queue;
+        int[64] size;
+        int[8] sending;
+        int[8] waitingFor;
+        int[8] nextTarget;
+        int registered;
+    }
+
+    Network() {
+        for (int link = 0; link < 64; link++) {
+            size[link] = 0;
+            for (int j = 0; j < 7; j++) { queue[link][j] = 0; }
+        }
+        for (int node = 0; node < 8; node++) {
+            sending[node] = 0;
+            waitingFor[node] = 0;
+            nextTarget[node] = 0;
+        }
+        registered = 0;
+    }
+
+    void ready() {
+        // Each participant registers its first operation before the first network step
+        if (registered < 8) { registered++; }
+        if (registered == 8) { self.step(); }
+    }
+
+    msgsrv ended() { self.step(); }
+
+    msgsrv broadcast(int node, int kind) {
+        sending[node] = kind;
+        nextTarget[node] = 0;
+        if (node == 0) { nextTarget[node]++; }
+        ready();
+    }
+
+    msgsrv receive(int node, int kind) {
+        waitingFor[node] = kind;
+        ready();
+    }
+
+    Participant participant(int node) {
+        if (node == 0) { return n1; }
+        if (node == 1) { return n2; }
+        if (node == 2) { return n3; }
+        if (node == 3) { return n4; }
+        if (node == 4) { return n5; }
+        if (node == 5) { return n6; }
+        if (node == 6) { return n7; }
+        return n8;
+    }
+
+    boolean trySend(int node) {
+        int target = nextTarget[node];
+        int link = 8 * node + target;
+        if (size[link] >= K) { return false; }
+        queue[link][size[link]] = (byte)sending[node];
+        size[link]++;
+        nextTarget[node]++;
+        if (nextTarget[node] == node) { nextTarget[node]++; }
+        if (nextTarget[node] == 8) {
+            sending[node] = 0;
+            participant(node).sent();
+        } else {
+            self.step();
+        }
+        return true;
+    }
+
+    boolean tryReceive(int node, int firstSource) {
+        for (int i = 0; i < 8; i++) {
+            int source = (firstSource + i) % 8;
+            int link = 8 * source + node;
+            if (size[link] > 0 && queue[link][0] == waitingFor[node]) {
+                size[link]--;
+                for (int j = 0; j < size[link]; j++) {
+                    queue[link][j] = queue[link][j + 1];
+                }
+                queue[link][size[link]] = 0;
+                waitingFor[node] = 0;
+                participant(node).receivedOne();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Any enabled participant and matching source can be first in the scan
+    // When all participants block or finish, repeat the same state for LTL
+    msgsrv step() {
+        int first = ?(0, 1, 2, 3, 4, 5, 6, 7);
+        int firstSource = ?(0, 1, 2, 3, 4, 5, 6, 7);
+        boolean moved = false;
+        for (int i = 0; i < 8 && !moved; i++) {
+            int node = (first + i) % 8;
+            if (sending[node] != 0) { moved = trySend(node); }
+            else if (waitingFor[node] != 0) { moved = tryReceive(node, firstSource); }
+        }
+        if (!moved) { self.step(); }
+    }
+}
+
+main {
+    Network network(n1, n2, n3, n4, n5, n6, n7, n8):();
+    Initiator n1(network):();
+    N2 n2(network):();
+    N3 n3(network):();
+    N4 n4(network):();
+    N5 n5(network):();
+    N6 n6(network):();
+    N7 n7(network):();
+    N8 n8(network):();
+}

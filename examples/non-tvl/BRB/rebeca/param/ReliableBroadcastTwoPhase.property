@@ -1,0 +1,9 @@
+property {
+ define {
+  n1done = n1.finished;
+  othersDone = (n2.finished && n3.finished && n4.finished);
+ }
+ LTL {
+  Agreement: G (n1done -> F (othersDone));
+ }
+}

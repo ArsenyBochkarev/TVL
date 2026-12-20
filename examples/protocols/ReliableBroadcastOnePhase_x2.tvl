@@ -1,0 +1,383 @@
+module ReliableBroadcast
+
+actor N1 {
+    choose {
+        // N1 initiates
+        snt: send INIT to N2
+        send INIT to N3
+        send INIT to N4
+        send INIT to N5
+        send INIT to N6
+        send INIT to N7
+        send INIT to N8
+
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+
+        // Wait for 2 ECHO's from other nodes (its own already included)
+        wait_echos: repeat 2 {
+            receive alts {
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+    } or {
+        // N1 does not initiate and acts like a regular node
+        n_init: repeat 2 {
+            receive alts {
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+    }
+}
+
+actor N2 {
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+
+        // Wait for 2 ECHO's from other nodes (its own already included)
+        repeat 2 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from N1 =>
+                ECHO from N1 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+
+        send ECHO to N1
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+    }
+}
+
+actor N3 {
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+
+        // Wait for 2 ECHO's from other nodes (its own already included)
+        repeat 2 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from N1 =>
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+    }
+}
+
+actor N4 {
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+
+        // Wait for 2 ECHO's from other nodes (its own already included)
+        repeat 2 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from N1 =>
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+    }
+}
+
+actor N5 {
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+
+        // Wait for 2 ECHO's from other nodes (its own already included)
+        repeat 2 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from N1 =>
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+    }
+}
+
+actor N6 {
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N7
+        send ECHO to N8
+
+        // Wait for 2 ECHO's from other nodes (its own already included)
+        repeat 2 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from N1 =>
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N7 =>
+                ECHO from N8 => { skip }
+            }
+        }
+
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N7
+        send ECHO to N8
+    }
+}
+
+actor N7 {
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N8
+
+        // Wait for 2 ECHO's from other nodes (its own already included)
+        repeat 2 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N8 => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from N1 =>
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N8 => { skip }
+            }
+        }
+
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N8
+    }
+}
+
+actor N8 {
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+
+        // Wait for 2 ECHO's from other nodes (its own already included)
+        repeat 2 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from N1 =>
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 => { skip }
+            }
+        }
+
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+    }
+}
+
+specs {
+    ltl Relay: "G ((N1.ACTOR_END || N2.ACTOR_END || N3.ACTOR_END || N4.ACTOR_END || N5.ACTOR_END || N6.ACTOR_END || N7.ACTOR_END || N8.ACTOR_END) -> F (N1.ACTOR_END && N2.ACTOR_END && N3.ACTOR_END && N4.ACTOR_END && N5.ACTOR_END && N6.ACTOR_END && N7.ACTOR_END && N8.ACTOR_END))";
+    ltl Correctness: "G (N1.snt -> F (N1.ACTOR_END && N2.ACTOR_END && N3.ACTOR_END && N4.ACTOR_END && N5.ACTOR_END && N6.ACTOR_END && N7.ACTOR_END && N8.ACTOR_END))";
+    ltl Unforgeability: "G (N1.n_init -> G !(N1.ACTOR_END || N2.ACTOR_END || N3.ACTOR_END || N4.ACTOR_END || N5.ACTOR_END || N6.ACTOR_END || N7.ACTOR_END || N8.ACTOR_END))";
+}

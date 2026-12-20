@@ -1,0 +1,195 @@
+module ReliableBroadcast
+
+// Each threshold is 10 messages: 9 receives in the bounded loop, then one more.
+
+actors [i in 1..12] N {
+    choose {
+        start_echo: receive INIT from Sender
+        send ECHO to N[1..i-1]
+        send ECHO to N[i+1..12]
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N[j in 1..i-1] =>
+                ECHO from N[j in i+1..12] => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N[j in 1..i-1] =>
+                ECHO from N[j in i+1..12] => {
+                    send VOTE to N[1..i-1]
+                    send VOTE to N[i+1..12]
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N[j in 1..i-1] =>
+                VOTE from N[j in i+1..12] => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N[j in 1..i-1] =>
+                VOTE from N[j in i+1..12] => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N[j in 1..i-1] =>
+                VOTE from N[j in i+1..12] => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N[j in 1..i-1] =>
+                VOTE from N[j in i+1..12] => {
+                    send VOTE to N[1..i-1]
+                    send VOTE to N[i+1..12]
+                    break
+                }
+            }
+        }
+    }
+}
+
+instance Sender of N[1] {
+    snt: send INIT to N[2]
+    send INIT to N[3]
+    send INIT to N[4]
+    send INIT to N[5]
+    send INIT to N[6]
+    send INIT to N[7]
+    send INIT to N[8]
+    send INIT to N[9]
+    send INIT to N[10]
+    send INIT to N[11]
+    send INIT to N[12]
+
+    choose {
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N[2] =>
+                ECHO from N[3] =>
+                ECHO from N[4] =>
+                ECHO from N[5] =>
+                ECHO from N[6] =>
+                ECHO from N[7] =>
+                ECHO from N[8] =>
+                ECHO from N[9] =>
+                ECHO from N[10] =>
+                ECHO from N[11] =>
+                ECHO from N[12] => { skip }
+            }
+        }
+        wait_echo3: repeat {
+            receive alts {
+                ECHO from N[2] =>
+                ECHO from N[3] =>
+                ECHO from N[4] =>
+                ECHO from N[5] =>
+                ECHO from N[6] =>
+                ECHO from N[7] =>
+                ECHO from N[8] =>
+                ECHO from N[9] =>
+                ECHO from N[10] =>
+                ECHO from N[11] =>
+                ECHO from N[12] => {
+                    send VOTE to N[2]
+                    send VOTE to N[3]
+                    send VOTE to N[4]
+                    send VOTE to N[5]
+                    send VOTE to N[6]
+                    send VOTE to N[7]
+                    send VOTE to N[8]
+                    send VOTE to N[9]
+                    send VOTE to N[10]
+                    send VOTE to N[11]
+                    send VOTE to N[12]
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N[2] =>
+                VOTE from N[3] =>
+                VOTE from N[4] =>
+                VOTE from N[5] =>
+                VOTE from N[6] =>
+                VOTE from N[7] =>
+                VOTE from N[8] =>
+                VOTE from N[9] =>
+                VOTE from N[10] =>
+                VOTE from N[11] =>
+                VOTE from N[12] => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N[2] =>
+                VOTE from N[3] =>
+                VOTE from N[4] =>
+                VOTE from N[5] =>
+                VOTE from N[6] =>
+                VOTE from N[7] =>
+                VOTE from N[8] =>
+                VOTE from N[9] =>
+                VOTE from N[10] =>
+                VOTE from N[11] =>
+                VOTE from N[12] => { break }
+            }
+        }
+    } or {
+        wait_vote1: repeat 9 {
+            receive alts {
+                VOTE from N[2] =>
+                VOTE from N[3] =>
+                VOTE from N[4] =>
+                VOTE from N[5] =>
+                VOTE from N[6] =>
+                VOTE from N[7] =>
+                VOTE from N[8] =>
+                VOTE from N[9] =>
+                VOTE from N[10] =>
+                VOTE from N[11] =>
+                VOTE from N[12] => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N[2] =>
+                VOTE from N[3] =>
+                VOTE from N[4] =>
+                VOTE from N[5] =>
+                VOTE from N[6] =>
+                VOTE from N[7] =>
+                VOTE from N[8] =>
+                VOTE from N[9] =>
+                VOTE from N[10] =>
+                VOTE from N[11] =>
+                VOTE from N[12] => {
+                    send VOTE to N[2]
+                    send VOTE to N[3]
+                    send VOTE to N[4]
+                    send VOTE to N[5]
+                    send VOTE to N[6]
+                    send VOTE to N[7]
+                    send VOTE to N[8]
+                    send VOTE to N[9]
+                    send VOTE to N[10]
+                    send VOTE to N[11]
+                    send VOTE to N[12]
+                }
+            }
+        }
+    }
+}
+
+specs {
+    // If Sender agreed on delivery then all should
+    ltl Agreement: "G (Sender.ACTOR_END -> F (N[2].ACTOR_END && N[3].ACTOR_END && N[4].ACTOR_END && N[5].ACTOR_END && N[6].ACTOR_END && N[7].ACTOR_END && N[8].ACTOR_END && N[9].ACTOR_END && N[10].ACTOR_END && N[11].ACTOR_END && N[12].ACTOR_END))";
+}

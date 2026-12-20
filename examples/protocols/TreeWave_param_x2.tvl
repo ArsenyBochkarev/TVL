@@ -1,0 +1,38 @@
+module TreeWave
+
+// Path 1..6, rooted at B = V[3]. On the left i / 3 is 0, on the right it is 1.
+actors [i in 1..6] V {
+    receive TOK from V[i-1+2*(i/3)]
+    send TOK to V[i+1-2*(i/3)]
+    receive TOK from V[i+1-2*(i/3)]
+    send TOK to V[i-1+2*(i/3)]
+}
+
+instance A of V[1] {
+    send TOK to V[2]
+    receive TOK from V[2]
+}
+
+instance B of V[3] {
+    receive alts {
+        TOK from V[2] => {
+            receive TOK from V[4]
+            send TOK to V[2]
+            send TOK to V[4]
+        }
+        TOK from V[4] => {
+            receive TOK from V[2]
+            send TOK to V[4]
+            send TOK to V[2]
+        }
+    }
+}
+
+instance C of V[6] {
+    send TOK to V[5]
+    receive TOK from V[5]
+}
+
+specs {
+    AllTemplateProperties;
+}

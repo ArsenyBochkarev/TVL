@@ -1,0 +1,128 @@
+reactiveclass V1 (20) {
+    knownrebecs {
+        V2 parent;
+    }
+
+    V1() {
+        self.start();
+    }
+
+    msgsrv start() {
+        parent.tok();
+    }
+
+    msgsrv tok() {
+    }
+}
+
+reactiveclass V2 (20) {
+    knownrebecs {
+        V3 parent;
+        V1 child;
+    }
+
+    V2() {
+    }
+
+    msgsrv tok() {
+        if (sender == child) {
+            parent.tok();
+        } else {
+            child.tok();
+        }
+    }
+}
+
+reactiveclass V3 (20) {
+    knownrebecs {
+        V2 a;
+        V4 c;
+    }
+    statevars {
+        int received;
+        boolean aFirst;
+    }
+
+    V3() {
+        received = 0;
+        aFirst = false;
+    }
+
+    msgsrv tok() {
+        if (received == 0) {
+            aFirst = sender == a;
+        }
+        received++;
+        if (received == 2) {
+            if (aFirst) {
+                a.tok();
+                c.tok();
+            } else {
+                c.tok();
+                a.tok();
+            }
+        }
+    }
+}
+
+reactiveclass V4 (20) {
+    knownrebecs {
+        V3 parent;
+        V5 child;
+    }
+
+    V4() {
+    }
+
+    msgsrv tok() {
+        if (sender == child) {
+            parent.tok();
+        } else {
+            child.tok();
+        }
+    }
+}
+
+reactiveclass V5 (20) {
+    knownrebecs {
+        V4 parent;
+        V6 child;
+    }
+
+    V5() {
+    }
+
+    msgsrv tok() {
+        if (sender == child) {
+            parent.tok();
+        } else {
+            child.tok();
+        }
+    }
+}
+
+reactiveclass V6 (20) {
+    knownrebecs {
+        V5 parent;
+    }
+
+    V6() {
+        self.start();
+    }
+
+    msgsrv start() {
+        parent.tok();
+    }
+
+    msgsrv tok() {
+    }
+}
+
+main {
+    V1 v1(v2):();
+    V2 v2(v3, v1):();
+    V3 v3(v2, v4):();
+    V4 v4(v3, v5):();
+    V5 v5(v4, v6):();
+    V6 v6(v5):();
+}

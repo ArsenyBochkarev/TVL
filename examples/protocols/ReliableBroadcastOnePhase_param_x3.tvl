@@ -1,0 +1,94 @@
+module ReliableBroadcast
+
+actors [i in 1..12] N {
+    choose {
+        start_echo: receive INIT from Sender
+        send ECHO to N[1..i-1]
+        send ECHO to N[i+1..12]
+
+        // The node counts its own ECHO and waits for two more
+        repeat 2 {
+            receive alts {
+                ECHO from N[j in 1..i-1] =>
+                ECHO from N[j in i+1..12] => { skip }
+            }
+        }
+    } or {
+        wait_echos: repeat 2 {
+            receive alts {
+                INIT from Sender =>
+                ECHO from N[j in 1..i-1] =>
+                ECHO from N[j in i+1..12] => { skip }
+            }
+        }
+
+        send ECHO to N[1..i-1]
+        send ECHO to N[i+1..12]
+    }
+}
+
+instance Sender of N[1] {
+    choose {
+        snt: send INIT to N[2]
+        send INIT to N[3]
+        send INIT to N[4]
+        send INIT to N[5]
+        send INIT to N[6]
+        send INIT to N[7]
+        send INIT to N[8]
+        send INIT to N[9]
+        send INIT to N[10]
+        send INIT to N[11]
+        send INIT to N[12]
+
+        send ECHO to N[2]
+        send ECHO to N[3]
+        send ECHO to N[4]
+        send ECHO to N[5]
+        send ECHO to N[6]
+        send ECHO to N[7]
+        send ECHO to N[8]
+        send ECHO to N[9]
+        send ECHO to N[10]
+        send ECHO to N[11]
+        send ECHO to N[12]
+
+        wait_echos: repeat 2 {
+            receive alts {
+                ECHO from N[2] =>
+                ECHO from N[3] =>
+                ECHO from N[4] =>
+                ECHO from N[5] =>
+                ECHO from N[6] =>
+                ECHO from N[7] =>
+                ECHO from N[8] =>
+                ECHO from N[9] =>
+                ECHO from N[10] =>
+                ECHO from N[11] =>
+                ECHO from N[12] => { skip }
+            }
+        }
+    } or {
+        n_init: repeat 2 {
+            receive alts {
+                ECHO from N[2] =>
+                ECHO from N[3] =>
+                ECHO from N[4] =>
+                ECHO from N[5] =>
+                ECHO from N[6] =>
+                ECHO from N[7] =>
+                ECHO from N[8] =>
+                ECHO from N[9] =>
+                ECHO from N[10] =>
+                ECHO from N[11] =>
+                ECHO from N[12] => { skip }
+            }
+        }
+    }
+}
+
+specs {
+    ltl Relay: "G ((Sender.ACTOR_END || N[2].ACTOR_END || N[3].ACTOR_END || N[4].ACTOR_END || N[5].ACTOR_END || N[6].ACTOR_END || N[7].ACTOR_END || N[8].ACTOR_END || N[9].ACTOR_END || N[10].ACTOR_END || N[11].ACTOR_END || N[12].ACTOR_END) -> F (Sender.ACTOR_END && N[2].ACTOR_END && N[3].ACTOR_END && N[4].ACTOR_END && N[5].ACTOR_END && N[6].ACTOR_END && N[7].ACTOR_END && N[8].ACTOR_END && N[9].ACTOR_END && N[10].ACTOR_END && N[11].ACTOR_END && N[12].ACTOR_END))";
+    ltl Correctness: "G (Sender.snt -> F (Sender.ACTOR_END && N[2].ACTOR_END && N[3].ACTOR_END && N[4].ACTOR_END && N[5].ACTOR_END && N[6].ACTOR_END && N[7].ACTOR_END && N[8].ACTOR_END && N[9].ACTOR_END && N[10].ACTOR_END && N[11].ACTOR_END && N[12].ACTOR_END))";
+    ltl Unforgeability: "G (Sender.n_init -> G !(Sender.ACTOR_END || N[2].ACTOR_END || N[3].ACTOR_END || N[4].ACTOR_END || N[5].ACTOR_END || N[6].ACTOR_END || N[7].ACTOR_END || N[8].ACTOR_END || N[9].ACTOR_END || N[10].ACTOR_END || N[11].ACTOR_END || N[12].ACTOR_END))";
+}

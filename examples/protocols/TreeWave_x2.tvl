@@ -1,0 +1,51 @@
+module TreeWave
+
+actor V1 {
+    send TOK to V2
+    receive TOK from V2
+}
+
+actor V2 {
+    receive TOK from V1
+    send TOK to V3
+    receive TOK from V3
+    send TOK to V1
+}
+
+actor V3 {
+    receive alts {
+        TOK from V2 => {
+            receive TOK from V4
+            send TOK to V2
+            send TOK to V4
+        }
+        TOK from V4 => {
+            receive TOK from V2
+            send TOK to V4
+            send TOK to V2
+        }
+    }
+}
+
+actor V4 {
+    receive TOK from V5
+    send TOK to V3
+    receive TOK from V3
+    send TOK to V5
+}
+
+actor V5 {
+    receive TOK from V6
+    send TOK to V4
+    receive TOK from V4
+    send TOK to V6
+}
+
+actor V6 {
+    send TOK to V5
+    receive TOK from V5
+}
+
+specs {
+    AllTemplateProperties;
+}

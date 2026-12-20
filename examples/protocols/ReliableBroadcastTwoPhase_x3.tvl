@@ -1,0 +1,1637 @@
+module ReliableBroadcast
+
+// Each threshold is 10 messages: 9 receives in the bounded loop, then one more.
+
+actor N1 {
+    snt: send INIT to N2
+    send INIT to N3
+    send INIT to N4
+    send INIT to N5
+    send INIT to N6
+    send INIT to N7
+    send INIT to N8
+    send INIT to N9
+    send INIT to N10
+    send INIT to N11
+    send INIT to N12
+
+    choose {
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo3: repeat {
+            receive alts {
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        wait_vote1: repeat 9 {
+            receive alts {
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                }
+            }
+        }
+    }
+}
+
+actor N2 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N3 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N4 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N5 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N6 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N7 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N8 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N9 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N10
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N10 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N10 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N10
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N10 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N11
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N11 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N11 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N11 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N11 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N11 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N11
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N11 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N12
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N12 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N12 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N12 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N12 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N12
+                    break
+                }
+            }
+        }
+    }
+}
+
+actor N12 {
+    // Regular node either receives INIT from N1 or listens for VOTEs
+    choose {
+        start_echo: receive INIT from N1
+        send ECHO to N1
+        send ECHO to N2
+        send ECHO to N3
+        send ECHO to N4
+        send ECHO to N5
+        send ECHO to N6
+        send ECHO to N7
+        send ECHO to N8
+        send ECHO to N9
+        send ECHO to N10
+        send ECHO to N11
+
+        wait_echo1: repeat 9 {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 => { skip }
+            }
+        }
+        wait_echo2: repeat {
+            receive alts {
+                ECHO from N1 =>
+                ECHO from N2 =>
+                ECHO from N3 =>
+                ECHO from N4 =>
+                ECHO from N5 =>
+                ECHO from N6 =>
+                ECHO from N7 =>
+                ECHO from N8 =>
+                ECHO from N9 =>
+                ECHO from N10 =>
+                ECHO from N11 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    break
+                }
+            }
+        }
+        after_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 => { skip }
+            }
+        }
+        wait_deliver: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 => { break }
+            }
+        }
+    } or {
+        start_vote: repeat 9 {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 => { skip }
+            }
+        }
+        wait_vote2: repeat {
+            receive alts {
+                VOTE from N1 =>
+                VOTE from N2 =>
+                VOTE from N3 =>
+                VOTE from N4 =>
+                VOTE from N5 =>
+                VOTE from N6 =>
+                VOTE from N7 =>
+                VOTE from N8 =>
+                VOTE from N9 =>
+                VOTE from N10 =>
+                VOTE from N11 => {
+                    send VOTE to N1
+                    send VOTE to N2
+                    send VOTE to N3
+                    send VOTE to N4
+                    send VOTE to N5
+                    send VOTE to N6
+                    send VOTE to N7
+                    send VOTE to N8
+                    send VOTE to N9
+                    send VOTE to N10
+                    send VOTE to N11
+                    break
+                }
+            }
+        }
+    }
+}
+
+specs {
+    // If N1 agreed on delivery then all should
+    ltl Agreement: "G (N1.ACTOR_END -> F (N2.ACTOR_END && N3.ACTOR_END && N4.ACTOR_END && N5.ACTOR_END && N6.ACTOR_END && N7.ACTOR_END && N8.ACTOR_END && N9.ACTOR_END && N10.ACTOR_END && N11.ACTOR_END && N12.ACTOR_END))";
+}

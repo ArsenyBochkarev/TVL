@@ -1,0 +1,596 @@
+module Ring
+
+actor R1 {
+    choose {
+        snt: send L1 to R2
+        repeat {
+            receive alts {
+                L1 from R12 => {
+                    me: send Stop to R2
+                    receive Stop from R12
+                    break
+                }
+                L2 from R12 => { send L2 to R2 }
+                L3 from R12 => { send L3 to R2 }
+                L4 from R12 => { send L4 to R2 }
+                L5 from R12 => { send L5 to R2 }
+                L6 from R12 => { send L6 to R2 }
+                L7 from R12 => { send L7 to R2 }
+                L8 from R12 => { send L8 to R2 }
+                L9 from R12 => { send L9 to R2 }
+                L10 from R12 => { send L10 to R2 }
+                L11 from R12 => { send L11 to R2 }
+                L12 from R12 => { send L12 to R2 }
+                Stop from R12 => { send Stop to R2; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R12 => {
+                    send Stop to R2
+                    receive Stop from R12
+                    break
+                }
+                L2 from R12 => { send L2 to R2 }
+                L3 from R12 => { send L3 to R2 }
+                L4 from R12 => { send L4 to R2 }
+                L5 from R12 => { send L5 to R2 }
+                L6 from R12 => { send L6 to R2 }
+                L7 from R12 => { send L7 to R2 }
+                L8 from R12 => { send L8 to R2 }
+                L9 from R12 => { send L9 to R2 }
+                L10 from R12 => { send L10 to R2 }
+                L11 from R12 => { send L11 to R2 }
+                L12 from R12 => { send L12 to R2 }
+                Stop from R12 => { send Stop to R2; break }
+            }
+        }
+    }
+}
+
+actor R2 {
+    choose {
+        snt: send L2 to R3
+        repeat {
+            receive alts {
+                L1 from R1 => { skip }
+                L2 from R1 => {
+                    me: send Stop to R3
+                    receive Stop from R1
+                    break
+                }
+                L3 from R1 => { send L3 to R3 }
+                L4 from R1 => { send L4 to R3 }
+                L5 from R1 => { send L5 to R3 }
+                L6 from R1 => { send L6 to R3 }
+                L7 from R1 => { send L7 to R3 }
+                L8 from R1 => { send L8 to R3 }
+                L9 from R1 => { send L9 to R3 }
+                L10 from R1 => { send L10 to R3 }
+                L11 from R1 => { send L11 to R3 }
+                L12 from R1 => { send L12 to R3 }
+                Stop from R1 => { send Stop to R3; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R1 => { send L1 to R3 }
+                L2 from R1 => {
+                    send Stop to R3
+                    receive Stop from R1
+                    break
+                }
+                L3 from R1 => { send L3 to R3 }
+                L4 from R1 => { send L4 to R3 }
+                L5 from R1 => { send L5 to R3 }
+                L6 from R1 => { send L6 to R3 }
+                L7 from R1 => { send L7 to R3 }
+                L8 from R1 => { send L8 to R3 }
+                L9 from R1 => { send L9 to R3 }
+                L10 from R1 => { send L10 to R3 }
+                L11 from R1 => { send L11 to R3 }
+                L12 from R1 => { send L12 to R3 }
+                Stop from R1 => { send Stop to R3; break }
+            }
+        }
+    }
+}
+
+actor R3 {
+    choose {
+        snt: send L3 to R4
+        repeat {
+            receive alts {
+                L1 from R2 =>
+                L2 from R2 => { skip }
+                L3 from R2 => {
+                    me: send Stop to R4
+                    receive Stop from R2
+                    break
+                }
+                L4 from R2 => { send L4 to R4 }
+                L5 from R2 => { send L5 to R4 }
+                L6 from R2 => { send L6 to R4 }
+                L7 from R2 => { send L7 to R4 }
+                L8 from R2 => { send L8 to R4 }
+                L9 from R2 => { send L9 to R4 }
+                L10 from R2 => { send L10 to R4 }
+                L11 from R2 => { send L11 to R4 }
+                L12 from R2 => { send L12 to R4 }
+                Stop from R2 => { send Stop to R4; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R2 => { send L1 to R4 }
+                L2 from R2 => { send L2 to R4 }
+                L3 from R2 => {
+                    send Stop to R4
+                    receive Stop from R2
+                    break
+                }
+                L4 from R2 => { send L4 to R4 }
+                L5 from R2 => { send L5 to R4 }
+                L6 from R2 => { send L6 to R4 }
+                L7 from R2 => { send L7 to R4 }
+                L8 from R2 => { send L8 to R4 }
+                L9 from R2 => { send L9 to R4 }
+                L10 from R2 => { send L10 to R4 }
+                L11 from R2 => { send L11 to R4 }
+                L12 from R2 => { send L12 to R4 }
+                Stop from R2 => { send Stop to R4; break }
+            }
+        }
+    }
+}
+
+actor R4 {
+    choose {
+        snt: send L4 to R5
+        repeat {
+            receive alts {
+                L1 from R3 =>
+                L2 from R3 =>
+                L3 from R3 => { skip }
+                L4 from R3 => {
+                    me: send Stop to R5
+                    receive Stop from R3
+                    break
+                }
+                L5 from R3 => { send L5 to R5 }
+                L6 from R3 => { send L6 to R5 }
+                L7 from R3 => { send L7 to R5 }
+                L8 from R3 => { send L8 to R5 }
+                L9 from R3 => { send L9 to R5 }
+                L10 from R3 => { send L10 to R5 }
+                L11 from R3 => { send L11 to R5 }
+                L12 from R3 => { send L12 to R5 }
+                Stop from R3 => { send Stop to R5; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R3 => { send L1 to R5 }
+                L2 from R3 => { send L2 to R5 }
+                L3 from R3 => { send L3 to R5 }
+                L4 from R3 => {
+                    send Stop to R5
+                    receive Stop from R3
+                    break
+                }
+                L5 from R3 => { send L5 to R5 }
+                L6 from R3 => { send L6 to R5 }
+                L7 from R3 => { send L7 to R5 }
+                L8 from R3 => { send L8 to R5 }
+                L9 from R3 => { send L9 to R5 }
+                L10 from R3 => { send L10 to R5 }
+                L11 from R3 => { send L11 to R5 }
+                L12 from R3 => { send L12 to R5 }
+                Stop from R3 => { send Stop to R5; break }
+            }
+        }
+    }
+}
+
+actor R5 {
+    choose {
+        snt: send L5 to R6
+        repeat {
+            receive alts {
+                L1 from R4 =>
+                L2 from R4 =>
+                L3 from R4 =>
+                L4 from R4 => { skip }
+                L5 from R4 => {
+                    me: send Stop to R6
+                    receive Stop from R4
+                    break
+                }
+                L6 from R4 => { send L6 to R6 }
+                L7 from R4 => { send L7 to R6 }
+                L8 from R4 => { send L8 to R6 }
+                L9 from R4 => { send L9 to R6 }
+                L10 from R4 => { send L10 to R6 }
+                L11 from R4 => { send L11 to R6 }
+                L12 from R4 => { send L12 to R6 }
+                Stop from R4 => { send Stop to R6; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R4 => { send L1 to R6 }
+                L2 from R4 => { send L2 to R6 }
+                L3 from R4 => { send L3 to R6 }
+                L4 from R4 => { send L4 to R6 }
+                L5 from R4 => {
+                    send Stop to R6
+                    receive Stop from R4
+                    break
+                }
+                L6 from R4 => { send L6 to R6 }
+                L7 from R4 => { send L7 to R6 }
+                L8 from R4 => { send L8 to R6 }
+                L9 from R4 => { send L9 to R6 }
+                L10 from R4 => { send L10 to R6 }
+                L11 from R4 => { send L11 to R6 }
+                L12 from R4 => { send L12 to R6 }
+                Stop from R4 => { send Stop to R6; break }
+            }
+        }
+    }
+}
+
+actor R6 {
+    choose {
+        snt: send L6 to R7
+        repeat {
+            receive alts {
+                L1 from R5 =>
+                L2 from R5 =>
+                L3 from R5 =>
+                L4 from R5 =>
+                L5 from R5 => { skip }
+                L6 from R5 => {
+                    me: send Stop to R7
+                    receive Stop from R5
+                    break
+                }
+                L7 from R5 => { send L7 to R7 }
+                L8 from R5 => { send L8 to R7 }
+                L9 from R5 => { send L9 to R7 }
+                L10 from R5 => { send L10 to R7 }
+                L11 from R5 => { send L11 to R7 }
+                L12 from R5 => { send L12 to R7 }
+                Stop from R5 => { send Stop to R7; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R5 => { send L1 to R7 }
+                L2 from R5 => { send L2 to R7 }
+                L3 from R5 => { send L3 to R7 }
+                L4 from R5 => { send L4 to R7 }
+                L5 from R5 => { send L5 to R7 }
+                L6 from R5 => {
+                    send Stop to R7
+                    receive Stop from R5
+                    break
+                }
+                L7 from R5 => { send L7 to R7 }
+                L8 from R5 => { send L8 to R7 }
+                L9 from R5 => { send L9 to R7 }
+                L10 from R5 => { send L10 to R7 }
+                L11 from R5 => { send L11 to R7 }
+                L12 from R5 => { send L12 to R7 }
+                Stop from R5 => { send Stop to R7; break }
+            }
+        }
+    }
+}
+
+actor R7 {
+    choose {
+        snt: send L7 to R8
+        repeat {
+            receive alts {
+                L1 from R6 =>
+                L2 from R6 =>
+                L3 from R6 =>
+                L4 from R6 =>
+                L5 from R6 =>
+                L6 from R6 => { skip }
+                L7 from R6 => {
+                    me: send Stop to R8
+                    receive Stop from R6
+                    break
+                }
+                L8 from R6 => { send L8 to R8 }
+                L9 from R6 => { send L9 to R8 }
+                L10 from R6 => { send L10 to R8 }
+                L11 from R6 => { send L11 to R8 }
+                L12 from R6 => { send L12 to R8 }
+                Stop from R6 => { send Stop to R8; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R6 => { send L1 to R8 }
+                L2 from R6 => { send L2 to R8 }
+                L3 from R6 => { send L3 to R8 }
+                L4 from R6 => { send L4 to R8 }
+                L5 from R6 => { send L5 to R8 }
+                L6 from R6 => { send L6 to R8 }
+                L7 from R6 => {
+                    send Stop to R8
+                    receive Stop from R6
+                    break
+                }
+                L8 from R6 => { send L8 to R8 }
+                L9 from R6 => { send L9 to R8 }
+                L10 from R6 => { send L10 to R8 }
+                L11 from R6 => { send L11 to R8 }
+                L12 from R6 => { send L12 to R8 }
+                Stop from R6 => { send Stop to R8; break }
+            }
+        }
+    }
+}
+
+actor R8 {
+    choose {
+        snt: send L8 to R9
+        repeat {
+            receive alts {
+                L1 from R7 =>
+                L2 from R7 =>
+                L3 from R7 =>
+                L4 from R7 =>
+                L5 from R7 =>
+                L6 from R7 =>
+                L7 from R7 => { skip }
+                L8 from R7 => {
+                    me: send Stop to R9
+                    receive Stop from R7
+                    break
+                }
+                L9 from R7 => { send L9 to R9 }
+                L10 from R7 => { send L10 to R9 }
+                L11 from R7 => { send L11 to R9 }
+                L12 from R7 => { send L12 to R9 }
+                Stop from R7 => { send Stop to R9; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R7 => { send L1 to R9 }
+                L2 from R7 => { send L2 to R9 }
+                L3 from R7 => { send L3 to R9 }
+                L4 from R7 => { send L4 to R9 }
+                L5 from R7 => { send L5 to R9 }
+                L6 from R7 => { send L6 to R9 }
+                L7 from R7 => { send L7 to R9 }
+                L8 from R7 => {
+                    send Stop to R9
+                    receive Stop from R7
+                    break
+                }
+                L9 from R7 => { send L9 to R9 }
+                L10 from R7 => { send L10 to R9 }
+                L11 from R7 => { send L11 to R9 }
+                L12 from R7 => { send L12 to R9 }
+                Stop from R7 => { send Stop to R9; break }
+            }
+        }
+    }
+}
+
+actor R9 {
+    choose {
+        snt: send L9 to R10
+        repeat {
+            receive alts {
+                L1 from R8 =>
+                L2 from R8 =>
+                L3 from R8 =>
+                L4 from R8 =>
+                L5 from R8 =>
+                L6 from R8 =>
+                L7 from R8 =>
+                L8 from R8 => { skip }
+                L9 from R8 => {
+                    me: send Stop to R10
+                    receive Stop from R8
+                    break
+                }
+                L10 from R8 => { send L10 to R10 }
+                L11 from R8 => { send L11 to R10 }
+                L12 from R8 => { send L12 to R10 }
+                Stop from R8 => { send Stop to R10; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R8 => { send L1 to R10 }
+                L2 from R8 => { send L2 to R10 }
+                L3 from R8 => { send L3 to R10 }
+                L4 from R8 => { send L4 to R10 }
+                L5 from R8 => { send L5 to R10 }
+                L6 from R8 => { send L6 to R10 }
+                L7 from R8 => { send L7 to R10 }
+                L8 from R8 => { send L8 to R10 }
+                L9 from R8 => {
+                    send Stop to R10
+                    receive Stop from R8
+                    break
+                }
+                L10 from R8 => { send L10 to R10 }
+                L11 from R8 => { send L11 to R10 }
+                L12 from R8 => { send L12 to R10 }
+                Stop from R8 => { send Stop to R10; break }
+            }
+        }
+    }
+}
+
+actor R10 {
+    choose {
+        snt: send L10 to R11
+        repeat {
+            receive alts {
+                L1 from R9 =>
+                L2 from R9 =>
+                L3 from R9 =>
+                L4 from R9 =>
+                L5 from R9 =>
+                L6 from R9 =>
+                L7 from R9 =>
+                L8 from R9 =>
+                L9 from R9 => { skip }
+                L10 from R9 => {
+                    me: send Stop to R11
+                    receive Stop from R9
+                    break
+                }
+                L11 from R9 => { send L11 to R11 }
+                L12 from R9 => { send L12 to R11 }
+                Stop from R9 => { send Stop to R11; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R9 => { send L1 to R11 }
+                L2 from R9 => { send L2 to R11 }
+                L3 from R9 => { send L3 to R11 }
+                L4 from R9 => { send L4 to R11 }
+                L5 from R9 => { send L5 to R11 }
+                L6 from R9 => { send L6 to R11 }
+                L7 from R9 => { send L7 to R11 }
+                L8 from R9 => { send L8 to R11 }
+                L9 from R9 => { send L9 to R11 }
+                L10 from R9 => {
+                    send Stop to R11
+                    receive Stop from R9
+                    break
+                }
+                L11 from R9 => { send L11 to R11 }
+                L12 from R9 => { send L12 to R11 }
+                Stop from R9 => { send Stop to R11; break }
+            }
+        }
+    }
+}
+
+actor R11 {
+    choose {
+        snt: send L11 to R12
+        repeat {
+            receive alts {
+                L1 from R10 =>
+                L2 from R10 =>
+                L3 from R10 =>
+                L4 from R10 =>
+                L5 from R10 =>
+                L6 from R10 =>
+                L7 from R10 =>
+                L8 from R10 =>
+                L9 from R10 =>
+                L10 from R10 => { skip }
+                L11 from R10 => {
+                    me: send Stop to R12
+                    receive Stop from R10
+                    break
+                }
+                L12 from R10 => { send L12 to R12 }
+                Stop from R10 => { send Stop to R12; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R10 => { send L1 to R12 }
+                L2 from R10 => { send L2 to R12 }
+                L3 from R10 => { send L3 to R12 }
+                L4 from R10 => { send L4 to R12 }
+                L5 from R10 => { send L5 to R12 }
+                L6 from R10 => { send L6 to R12 }
+                L7 from R10 => { send L7 to R12 }
+                L8 from R10 => { send L8 to R12 }
+                L9 from R10 => { send L9 to R12 }
+                L10 from R10 => { send L10 to R12 }
+                L11 from R10 => {
+                    send Stop to R12
+                    receive Stop from R10
+                    break
+                }
+                L12 from R10 => { send L12 to R12 }
+                Stop from R10 => { send Stop to R12; break }
+            }
+        }
+    }
+}
+
+actor R12 {
+    choose {
+        snt: send L12 to R1
+        repeat {
+            receive alts {
+                L1 from R11 =>
+                L2 from R11 =>
+                L3 from R11 =>
+                L4 from R11 =>
+                L5 from R11 =>
+                L6 from R11 =>
+                L7 from R11 =>
+                L8 from R11 =>
+                L9 from R11 =>
+                L10 from R11 =>
+                L11 from R11 => { skip }
+                L12 from R11 => {
+                    me: send Stop to R1
+                    receive Stop from R11
+                    break
+                }
+                Stop from R11 => { send Stop to R1; nme: break }
+            }
+        }
+    } or {
+        repeat {
+            receive alts {
+                L1 from R11 => { send L1 to R1 }
+                L2 from R11 => { send L2 to R1 }
+                L3 from R11 => { send L3 to R1 }
+                L4 from R11 => { send L4 to R1 }
+                L5 from R11 => { send L5 to R1 }
+                L6 from R11 => { send L6 to R1 }
+                L7 from R11 => { send L7 to R1 }
+                L8 from R11 => { send L8 to R1 }
+                L9 from R11 => { send L9 to R1 }
+                L10 from R11 => { send L10 to R1 }
+                L11 from R11 => { send L11 to R1 }
+                L12 from R11 => {
+                    send Stop to R1
+                    receive Stop from R11
+                    break
+                }
+                Stop from R11 => { send Stop to R1; break }
+            }
+        }
+    }
+}
+
+specs {
+    ltl SingleLeader: "G (!((R1.me || R2.me || R3.me || R4.me || R5.me || R6.me) && (R7.me || R8.me || R9.me || R10.me || R11.me || R12.me)) && !((R1.me || R2.me || R3.me) && (R4.me || R5.me || R6.me)) && !((R1.me) && (R2.me || R3.me)) && !((R2.me) && (R3.me)) && !((R4.me) && (R5.me || R6.me)) && !((R5.me) && (R6.me)) && !((R7.me || R8.me || R9.me) && (R10.me || R11.me || R12.me)) && !((R7.me) && (R8.me || R9.me)) && !((R8.me) && (R9.me)) && !((R10.me) && (R11.me || R12.me)) && !((R11.me) && (R12.me)))";
+    ltl LeaderElected: "G ((R1.snt || R2.snt || R3.snt || R4.snt || R5.snt || R6.snt || R7.snt || R8.snt || R9.snt || R10.snt || R11.snt || R12.snt) -> F (R1.me || R2.me || R3.me || R4.me || R5.me || R6.me || R7.me || R8.me || R9.me || R10.me || R11.me || R12.me))";
+    ltl MaxIdWins: "G (R12.snt -> F R12.me)";
+    ltl ProtocolFinishes: "G ((R1.snt || R2.snt || R3.snt || R4.snt || R5.snt || R6.snt || R7.snt || R8.snt || R9.snt || R10.snt || R11.snt || R12.snt) -> F (R1.ACTOR_END && R2.ACTOR_END && R3.ACTOR_END && R4.ACTOR_END && R5.ACTOR_END && R6.ACTOR_END && R7.ACTOR_END && R8.ACTOR_END && R9.ACTOR_END && R10.ACTOR_END && R11.ACTOR_END && R12.ACTOR_END))";
+}

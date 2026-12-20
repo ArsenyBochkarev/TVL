@@ -1,0 +1,1080 @@
+module Ring
+
+actor R1 {
+    snt: send One1 to R2
+
+    repeat { receive alts {
+        One1 from R8 => { send Win1 to R2; break }
+        One2 from R8 => {
+            send Two2 to R2
+            receive alts {
+                Two1 from R8 => { send One2 to R2 }
+                Two2 from R8 =>
+                Two3 from R8 =>
+                Two4 from R8 =>
+                Two5 from R8 =>
+                Two6 from R8 =>
+                Two7 from R8 =>
+                Two8 from R8 => { break }
+            }
+        }
+        One3 from R8 => {
+            send Two3 to R2
+            receive alts {
+                Two1 from R8 =>
+                Two2 from R8 => { send One3 to R2 }
+                Two3 from R8 =>
+                Two4 from R8 =>
+                Two5 from R8 =>
+                Two6 from R8 =>
+                Two7 from R8 =>
+                Two8 from R8 => { break }
+            }
+        }
+        One4 from R8 => {
+            send Two4 to R2
+            receive alts {
+                Two1 from R8 =>
+                Two2 from R8 =>
+                Two3 from R8 => { send One4 to R2 }
+                Two4 from R8 =>
+                Two5 from R8 =>
+                Two6 from R8 =>
+                Two7 from R8 =>
+                Two8 from R8 => { break }
+            }
+        }
+        One5 from R8 => {
+            send Two5 to R2
+            receive alts {
+                Two1 from R8 =>
+                Two2 from R8 =>
+                Two3 from R8 =>
+                Two4 from R8 => { send One5 to R2 }
+                Two5 from R8 =>
+                Two6 from R8 =>
+                Two7 from R8 =>
+                Two8 from R8 => { break }
+            }
+        }
+        One6 from R8 => {
+            send Two6 to R2
+            receive alts {
+                Two1 from R8 =>
+                Two2 from R8 =>
+                Two3 from R8 =>
+                Two4 from R8 =>
+                Two5 from R8 => { send One6 to R2 }
+                Two6 from R8 =>
+                Two7 from R8 =>
+                Two8 from R8 => { break }
+            }
+        }
+        One7 from R8 => {
+            send Two7 to R2
+            receive alts {
+                Two1 from R8 =>
+                Two2 from R8 =>
+                Two3 from R8 =>
+                Two4 from R8 =>
+                Two5 from R8 =>
+                Two6 from R8 => { send One7 to R2 }
+                Two7 from R8 =>
+                Two8 from R8 => { break }
+            }
+        }
+        One8 from R8 => {
+            send Two8 to R2
+            receive alts {
+                Two1 from R8 =>
+                Two2 from R8 =>
+                Two3 from R8 =>
+                Two4 from R8 =>
+                Two5 from R8 =>
+                Two6 from R8 =>
+                Two7 from R8 => { send One8 to R2; receive alts { One8 from R8 => { send Win8 to R2; break } } }
+                Two8 from R8 => { break }
+            }
+        }
+        Win1 from R8 => { send Win1 to R2; break }
+        Win2 from R8 => { send Win2 to R2; break }
+        Win3 from R8 => { send Win3 to R2; break }
+        Win4 from R8 => { send Win4 to R2; break }
+        Win5 from R8 => { send Win5 to R2; break }
+        Win6 from R8 => { send Win6 to R2; break }
+        Win7 from R8 => { send Win7 to R2; break }
+        Win8 from R8 => { send Win8 to R2; break }
+    }}
+
+    repeat { receive alts {
+        One1 from R8 => { send One1 to R2 }
+        One2 from R8 => { send One2 to R2 }
+        One3 from R8 => { send One3 to R2 }
+        One4 from R8 => { send One4 to R2 }
+        One5 from R8 => { send One5 to R2 }
+        One6 from R8 => { send One6 to R2 }
+        One7 from R8 => { send One7 to R2 }
+        One8 from R8 => { send One8 to R2 }
+        Two1 from R8 => { send Two1 to R2 }
+        Two2 from R8 => { send Two2 to R2 }
+        Two3 from R8 => { send Two3 to R2 }
+        Two4 from R8 => { send Two4 to R2 }
+        Two5 from R8 => { send Two5 to R2 }
+        Two6 from R8 => { send Two6 to R2 }
+        Two7 from R8 => { send Two7 to R2 }
+        Two8 from R8 => { send Two8 to R2 }
+        Win1 from R8 => { me: send Win1 to R2; break }
+        Win2 from R8 => { send Win2 to R2; break }
+        Win3 from R8 => { send Win3 to R2; break }
+        Win4 from R8 => { send Win4 to R2; break }
+        Win5 from R8 => { send Win5 to R2; break }
+        Win6 from R8 => { send Win6 to R2; break }
+        Win7 from R8 => { send Win7 to R2; break }
+        Win8 from R8 => { send Win8 to R2; nme: break }
+    }}
+}
+
+actor R2 {
+    snt: send One2 to R3
+
+    repeat { receive alts {
+        One1 from R1 => {
+            send Two1 to R3
+            receive alts {
+                Two1 from R1 =>
+                Two2 from R1 =>
+                Two3 from R1 =>
+                Two4 from R1 =>
+                Two5 from R1 =>
+                Two6 from R1 =>
+                Two7 from R1 =>
+                Two8 from R1 => { break }
+            }
+        }
+        One2 from R1 => { send Win2 to R3; break }
+        One3 from R1 => {
+            send Two3 to R3
+            receive alts {
+                Two1 from R1 =>
+                Two2 from R1 => { send One3 to R3 }
+                Two3 from R1 =>
+                Two4 from R1 =>
+                Two5 from R1 =>
+                Two6 from R1 =>
+                Two7 from R1 =>
+                Two8 from R1 => { break }
+            }
+        }
+        One4 from R1 => {
+            send Two4 to R3
+            receive alts {
+                Two1 from R1 =>
+                Two2 from R1 =>
+                Two3 from R1 => { send One4 to R3 }
+                Two4 from R1 =>
+                Two5 from R1 =>
+                Two6 from R1 =>
+                Two7 from R1 =>
+                Two8 from R1 => { break }
+            }
+        }
+        One5 from R1 => {
+            send Two5 to R3
+            receive alts {
+                Two1 from R1 =>
+                Two2 from R1 =>
+                Two3 from R1 =>
+                Two4 from R1 => { send One5 to R3 }
+                Two5 from R1 =>
+                Two6 from R1 =>
+                Two7 from R1 =>
+                Two8 from R1 => { break }
+            }
+        }
+        One6 from R1 => {
+            send Two6 to R3
+            receive alts {
+                Two1 from R1 =>
+                Two2 from R1 =>
+                Two3 from R1 =>
+                Two4 from R1 =>
+                Two5 from R1 => { send One6 to R3 }
+                Two6 from R1 =>
+                Two7 from R1 =>
+                Two8 from R1 => { break }
+            }
+        }
+        One7 from R1 => {
+            send Two7 to R3
+            receive alts {
+                Two1 from R1 =>
+                Two2 from R1 =>
+                Two3 from R1 =>
+                Two4 from R1 =>
+                Two5 from R1 =>
+                Two6 from R1 => { send One7 to R3 }
+                Two7 from R1 =>
+                Two8 from R1 => { break }
+            }
+        }
+        One8 from R1 => {
+            send Two8 to R3
+            receive alts {
+                Two1 from R1 =>
+                Two2 from R1 =>
+                Two3 from R1 =>
+                Two4 from R1 =>
+                Two5 from R1 =>
+                Two6 from R1 =>
+                Two7 from R1 => { send One8 to R3; receive alts { One8 from R1 => { send Win8 to R3; break } } }
+                Two8 from R1 => { break }
+            }
+        }
+        Win1 from R1 => { send Win1 to R3; break }
+        Win2 from R1 => { send Win2 to R3; break }
+        Win3 from R1 => { send Win3 to R3; break }
+        Win4 from R1 => { send Win4 to R3; break }
+        Win5 from R1 => { send Win5 to R3; break }
+        Win6 from R1 => { send Win6 to R3; break }
+        Win7 from R1 => { send Win7 to R3; break }
+        Win8 from R1 => { send Win8 to R3; break }
+    }}
+
+    repeat { receive alts {
+        One1 from R1 => { send One1 to R3 }
+        One2 from R1 => { send One2 to R3 }
+        One3 from R1 => { send One3 to R3 }
+        One4 from R1 => { send One4 to R3 }
+        One5 from R1 => { send One5 to R3 }
+        One6 from R1 => { send One6 to R3 }
+        One7 from R1 => { send One7 to R3 }
+        One8 from R1 => { send One8 to R3 }
+        Two1 from R1 => { send Two1 to R3 }
+        Two2 from R1 => { send Two2 to R3 }
+        Two3 from R1 => { send Two3 to R3 }
+        Two4 from R1 => { send Two4 to R3 }
+        Two5 from R1 => { send Two5 to R3 }
+        Two6 from R1 => { send Two6 to R3 }
+        Two7 from R1 => { send Two7 to R3 }
+        Two8 from R1 => { send Two8 to R3 }
+        Win1 from R1 => { send Win1 to R3; break }
+        Win2 from R1 => { me: send Win2 to R3; break }
+        Win3 from R1 => { send Win3 to R3; break }
+        Win4 from R1 => { send Win4 to R3; break }
+        Win5 from R1 => { send Win5 to R3; break }
+        Win6 from R1 => { send Win6 to R3; break }
+        Win7 from R1 => { send Win7 to R3; break }
+        Win8 from R1 => { send Win8 to R3; nme: break }
+    }}
+}
+
+actor R3 {
+    snt: send One3 to R4
+
+    repeat { receive alts {
+        One1 from R2 => {
+            send Two1 to R4
+            receive alts {
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 =>
+                Two4 from R2 =>
+                Two5 from R2 =>
+                Two6 from R2 =>
+                Two7 from R2 =>
+                Two8 from R2 => { break }
+            }
+        }
+        One2 from R2 => {
+            send Two2 to R4
+            receive alts {
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 =>
+                Two4 from R2 =>
+                Two5 from R2 =>
+                Two6 from R2 =>
+                Two7 from R2 =>
+                Two8 from R2 => { break }
+            }
+        }
+        One3 from R2 => { send Win3 to R4; break }
+        One4 from R2 => {
+            send Two4 to R4
+            receive alts {
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 => { send One4 to R4 }
+                Two4 from R2 =>
+                Two5 from R2 =>
+                Two6 from R2 =>
+                Two7 from R2 =>
+                Two8 from R2 => { break }
+            }
+        }
+        One5 from R2 => {
+            send Two5 to R4
+            receive alts {
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 =>
+                Two4 from R2 => { send One5 to R4 }
+                Two5 from R2 =>
+                Two6 from R2 =>
+                Two7 from R2 =>
+                Two8 from R2 => { break }
+            }
+        }
+        One6 from R2 => {
+            send Two6 to R4
+            receive alts {
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 =>
+                Two4 from R2 =>
+                Two5 from R2 => { send One6 to R4 }
+                Two6 from R2 =>
+                Two7 from R2 =>
+                Two8 from R2 => { break }
+            }
+        }
+        One7 from R2 => {
+            send Two7 to R4
+            receive alts {
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 =>
+                Two4 from R2 =>
+                Two5 from R2 =>
+                Two6 from R2 => { send One7 to R4 }
+                Two7 from R2 =>
+                Two8 from R2 => { break }
+            }
+        }
+        One8 from R2 => {
+            send Two8 to R4
+            receive alts {
+                Two1 from R2 =>
+                Two2 from R2 =>
+                Two3 from R2 =>
+                Two4 from R2 =>
+                Two5 from R2 =>
+                Two6 from R2 =>
+                Two7 from R2 => { send One8 to R4; receive alts { One8 from R2 => { send Win8 to R4; break } } }
+                Two8 from R2 => { break }
+            }
+        }
+        Win1 from R2 => { send Win1 to R4; break }
+        Win2 from R2 => { send Win2 to R4; break }
+        Win3 from R2 => { send Win3 to R4; break }
+        Win4 from R2 => { send Win4 to R4; break }
+        Win5 from R2 => { send Win5 to R4; break }
+        Win6 from R2 => { send Win6 to R4; break }
+        Win7 from R2 => { send Win7 to R4; break }
+        Win8 from R2 => { send Win8 to R4; break }
+    }}
+
+    repeat { receive alts {
+        One1 from R2 => { send One1 to R4 }
+        One2 from R2 => { send One2 to R4 }
+        One3 from R2 => { send One3 to R4 }
+        One4 from R2 => { send One4 to R4 }
+        One5 from R2 => { send One5 to R4 }
+        One6 from R2 => { send One6 to R4 }
+        One7 from R2 => { send One7 to R4 }
+        One8 from R2 => { send One8 to R4 }
+        Two1 from R2 => { send Two1 to R4 }
+        Two2 from R2 => { send Two2 to R4 }
+        Two3 from R2 => { send Two3 to R4 }
+        Two4 from R2 => { send Two4 to R4 }
+        Two5 from R2 => { send Two5 to R4 }
+        Two6 from R2 => { send Two6 to R4 }
+        Two7 from R2 => { send Two7 to R4 }
+        Two8 from R2 => { send Two8 to R4 }
+        Win1 from R2 => { send Win1 to R4; break }
+        Win2 from R2 => { send Win2 to R4; break }
+        Win3 from R2 => { me: send Win3 to R4; break }
+        Win4 from R2 => { send Win4 to R4; break }
+        Win5 from R2 => { send Win5 to R4; break }
+        Win6 from R2 => { send Win6 to R4; break }
+        Win7 from R2 => { send Win7 to R4; break }
+        Win8 from R2 => { send Win8 to R4; nme: break }
+    }}
+}
+
+actor R4 {
+    snt: send One4 to R5
+
+    repeat { receive alts {
+        One1 from R3 => {
+            send Two1 to R5
+            receive alts {
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 =>
+                Two5 from R3 =>
+                Two6 from R3 =>
+                Two7 from R3 =>
+                Two8 from R3 => { break }
+            }
+        }
+        One2 from R3 => {
+            send Two2 to R5
+            receive alts {
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 =>
+                Two5 from R3 =>
+                Two6 from R3 =>
+                Two7 from R3 =>
+                Two8 from R3 => { break }
+            }
+        }
+        One3 from R3 => {
+            send Two3 to R5
+            receive alts {
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 =>
+                Two5 from R3 =>
+                Two6 from R3 =>
+                Two7 from R3 =>
+                Two8 from R3 => { break }
+            }
+        }
+        One4 from R3 => { send Win4 to R5; break }
+        One5 from R3 => {
+            send Two5 to R5
+            receive alts {
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 => { send One5 to R5 }
+                Two5 from R3 =>
+                Two6 from R3 =>
+                Two7 from R3 =>
+                Two8 from R3 => { break }
+            }
+        }
+        One6 from R3 => {
+            send Two6 to R5
+            receive alts {
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 =>
+                Two5 from R3 => { send One6 to R5 }
+                Two6 from R3 =>
+                Two7 from R3 =>
+                Two8 from R3 => { break }
+            }
+        }
+        One7 from R3 => {
+            send Two7 to R5
+            receive alts {
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 =>
+                Two5 from R3 =>
+                Two6 from R3 => { send One7 to R5 }
+                Two7 from R3 =>
+                Two8 from R3 => { break }
+            }
+        }
+        One8 from R3 => {
+            send Two8 to R5
+            receive alts {
+                Two1 from R3 =>
+                Two2 from R3 =>
+                Two3 from R3 =>
+                Two4 from R3 =>
+                Two5 from R3 =>
+                Two6 from R3 =>
+                Two7 from R3 => { send One8 to R5; receive alts { One8 from R3 => { send Win8 to R5; break } } }
+                Two8 from R3 => { break }
+            }
+        }
+        Win1 from R3 => { send Win1 to R5; break }
+        Win2 from R3 => { send Win2 to R5; break }
+        Win3 from R3 => { send Win3 to R5; break }
+        Win4 from R3 => { send Win4 to R5; break }
+        Win5 from R3 => { send Win5 to R5; break }
+        Win6 from R3 => { send Win6 to R5; break }
+        Win7 from R3 => { send Win7 to R5; break }
+        Win8 from R3 => { send Win8 to R5; break }
+    }}
+
+    repeat { receive alts {
+        One1 from R3 => { send One1 to R5 }
+        One2 from R3 => { send One2 to R5 }
+        One3 from R3 => { send One3 to R5 }
+        One4 from R3 => { send One4 to R5 }
+        One5 from R3 => { send One5 to R5 }
+        One6 from R3 => { send One6 to R5 }
+        One7 from R3 => { send One7 to R5 }
+        One8 from R3 => { send One8 to R5 }
+        Two1 from R3 => { send Two1 to R5 }
+        Two2 from R3 => { send Two2 to R5 }
+        Two3 from R3 => { send Two3 to R5 }
+        Two4 from R3 => { send Two4 to R5 }
+        Two5 from R3 => { send Two5 to R5 }
+        Two6 from R3 => { send Two6 to R5 }
+        Two7 from R3 => { send Two7 to R5 }
+        Two8 from R3 => { send Two8 to R5 }
+        Win1 from R3 => { send Win1 to R5; break }
+        Win2 from R3 => { send Win2 to R5; break }
+        Win3 from R3 => { send Win3 to R5; break }
+        Win4 from R3 => { me: send Win4 to R5; break }
+        Win5 from R3 => { send Win5 to R5; break }
+        Win6 from R3 => { send Win6 to R5; break }
+        Win7 from R3 => { send Win7 to R5; break }
+        Win8 from R3 => { send Win8 to R5; nme: break }
+    }}
+}
+
+actor R5 {
+    snt: send One5 to R6
+
+    repeat { receive alts {
+        One1 from R4 => {
+            send Two1 to R6
+            receive alts {
+                Two1 from R4 =>
+                Two2 from R4 =>
+                Two3 from R4 =>
+                Two4 from R4 =>
+                Two5 from R4 =>
+                Two6 from R4 =>
+                Two7 from R4 =>
+                Two8 from R4 => { break }
+            }
+        }
+        One2 from R4 => {
+            send Two2 to R6
+            receive alts {
+                Two1 from R4 =>
+                Two2 from R4 =>
+                Two3 from R4 =>
+                Two4 from R4 =>
+                Two5 from R4 =>
+                Two6 from R4 =>
+                Two7 from R4 =>
+                Two8 from R4 => { break }
+            }
+        }
+        One3 from R4 => {
+            send Two3 to R6
+            receive alts {
+                Two1 from R4 =>
+                Two2 from R4 =>
+                Two3 from R4 =>
+                Two4 from R4 =>
+                Two5 from R4 =>
+                Two6 from R4 =>
+                Two7 from R4 =>
+                Two8 from R4 => { break }
+            }
+        }
+        One4 from R4 => {
+            send Two4 to R6
+            receive alts {
+                Two1 from R4 =>
+                Two2 from R4 =>
+                Two3 from R4 =>
+                Two4 from R4 =>
+                Two5 from R4 =>
+                Two6 from R4 =>
+                Two7 from R4 =>
+                Two8 from R4 => { break }
+            }
+        }
+        One5 from R4 => { send Win5 to R6; break }
+        One6 from R4 => {
+            send Two6 to R6
+            receive alts {
+                Two1 from R4 =>
+                Two2 from R4 =>
+                Two3 from R4 =>
+                Two4 from R4 =>
+                Two5 from R4 => { send One6 to R6 }
+                Two6 from R4 =>
+                Two7 from R4 =>
+                Two8 from R4 => { break }
+            }
+        }
+        One7 from R4 => {
+            send Two7 to R6
+            receive alts {
+                Two1 from R4 =>
+                Two2 from R4 =>
+                Two3 from R4 =>
+                Two4 from R4 =>
+                Two5 from R4 =>
+                Two6 from R4 => { send One7 to R6 }
+                Two7 from R4 =>
+                Two8 from R4 => { break }
+            }
+        }
+        One8 from R4 => {
+            send Two8 to R6
+            receive alts {
+                Two1 from R4 =>
+                Two2 from R4 =>
+                Two3 from R4 =>
+                Two4 from R4 =>
+                Two5 from R4 =>
+                Two6 from R4 =>
+                Two7 from R4 => { send One8 to R6; receive alts { One8 from R4 => { send Win8 to R6; break } } }
+                Two8 from R4 => { break }
+            }
+        }
+        Win1 from R4 => { send Win1 to R6; break }
+        Win2 from R4 => { send Win2 to R6; break }
+        Win3 from R4 => { send Win3 to R6; break }
+        Win4 from R4 => { send Win4 to R6; break }
+        Win5 from R4 => { send Win5 to R6; break }
+        Win6 from R4 => { send Win6 to R6; break }
+        Win7 from R4 => { send Win7 to R6; break }
+        Win8 from R4 => { send Win8 to R6; break }
+    }}
+
+    repeat { receive alts {
+        One1 from R4 => { send One1 to R6 }
+        One2 from R4 => { send One2 to R6 }
+        One3 from R4 => { send One3 to R6 }
+        One4 from R4 => { send One4 to R6 }
+        One5 from R4 => { send One5 to R6 }
+        One6 from R4 => { send One6 to R6 }
+        One7 from R4 => { send One7 to R6 }
+        One8 from R4 => { send One8 to R6 }
+        Two1 from R4 => { send Two1 to R6 }
+        Two2 from R4 => { send Two2 to R6 }
+        Two3 from R4 => { send Two3 to R6 }
+        Two4 from R4 => { send Two4 to R6 }
+        Two5 from R4 => { send Two5 to R6 }
+        Two6 from R4 => { send Two6 to R6 }
+        Two7 from R4 => { send Two7 to R6 }
+        Two8 from R4 => { send Two8 to R6 }
+        Win1 from R4 => { send Win1 to R6; break }
+        Win2 from R4 => { send Win2 to R6; break }
+        Win3 from R4 => { send Win3 to R6; break }
+        Win4 from R4 => { send Win4 to R6; break }
+        Win5 from R4 => { me: send Win5 to R6; break }
+        Win6 from R4 => { send Win6 to R6; break }
+        Win7 from R4 => { send Win7 to R6; break }
+        Win8 from R4 => { send Win8 to R6; nme: break }
+    }}
+}
+
+actor R6 {
+    snt: send One6 to R7
+
+    repeat { receive alts {
+        One1 from R5 => {
+            send Two1 to R7
+            receive alts {
+                Two1 from R5 =>
+                Two2 from R5 =>
+                Two3 from R5 =>
+                Two4 from R5 =>
+                Two5 from R5 =>
+                Two6 from R5 =>
+                Two7 from R5 =>
+                Two8 from R5 => { break }
+            }
+        }
+        One2 from R5 => {
+            send Two2 to R7
+            receive alts {
+                Two1 from R5 =>
+                Two2 from R5 =>
+                Two3 from R5 =>
+                Two4 from R5 =>
+                Two5 from R5 =>
+                Two6 from R5 =>
+                Two7 from R5 =>
+                Two8 from R5 => { break }
+            }
+        }
+        One3 from R5 => {
+            send Two3 to R7
+            receive alts {
+                Two1 from R5 =>
+                Two2 from R5 =>
+                Two3 from R5 =>
+                Two4 from R5 =>
+                Two5 from R5 =>
+                Two6 from R5 =>
+                Two7 from R5 =>
+                Two8 from R5 => { break }
+            }
+        }
+        One4 from R5 => {
+            send Two4 to R7
+            receive alts {
+                Two1 from R5 =>
+                Two2 from R5 =>
+                Two3 from R5 =>
+                Two4 from R5 =>
+                Two5 from R5 =>
+                Two6 from R5 =>
+                Two7 from R5 =>
+                Two8 from R5 => { break }
+            }
+        }
+        One5 from R5 => {
+            send Two5 to R7
+            receive alts {
+                Two1 from R5 =>
+                Two2 from R5 =>
+                Two3 from R5 =>
+                Two4 from R5 =>
+                Two5 from R5 =>
+                Two6 from R5 =>
+                Two7 from R5 =>
+                Two8 from R5 => { break }
+            }
+        }
+        One6 from R5 => { send Win6 to R7; break }
+        One7 from R5 => {
+            send Two7 to R7
+            receive alts {
+                Two1 from R5 =>
+                Two2 from R5 =>
+                Two3 from R5 =>
+                Two4 from R5 =>
+                Two5 from R5 =>
+                Two6 from R5 => { send One7 to R7 }
+                Two7 from R5 =>
+                Two8 from R5 => { break }
+            }
+        }
+        One8 from R5 => {
+            send Two8 to R7
+            receive alts {
+                Two1 from R5 =>
+                Two2 from R5 =>
+                Two3 from R5 =>
+                Two4 from R5 =>
+                Two5 from R5 =>
+                Two6 from R5 =>
+                Two7 from R5 => { send One8 to R7; receive alts { One8 from R5 => { send Win8 to R7; break } } }
+                Two8 from R5 => { break }
+            }
+        }
+        Win1 from R5 => { send Win1 to R7; break }
+        Win2 from R5 => { send Win2 to R7; break }
+        Win3 from R5 => { send Win3 to R7; break }
+        Win4 from R5 => { send Win4 to R7; break }
+        Win5 from R5 => { send Win5 to R7; break }
+        Win6 from R5 => { send Win6 to R7; break }
+        Win7 from R5 => { send Win7 to R7; break }
+        Win8 from R5 => { send Win8 to R7; break }
+    }}
+
+    repeat { receive alts {
+        One1 from R5 => { send One1 to R7 }
+        One2 from R5 => { send One2 to R7 }
+        One3 from R5 => { send One3 to R7 }
+        One4 from R5 => { send One4 to R7 }
+        One5 from R5 => { send One5 to R7 }
+        One6 from R5 => { send One6 to R7 }
+        One7 from R5 => { send One7 to R7 }
+        One8 from R5 => { send One8 to R7 }
+        Two1 from R5 => { send Two1 to R7 }
+        Two2 from R5 => { send Two2 to R7 }
+        Two3 from R5 => { send Two3 to R7 }
+        Two4 from R5 => { send Two4 to R7 }
+        Two5 from R5 => { send Two5 to R7 }
+        Two6 from R5 => { send Two6 to R7 }
+        Two7 from R5 => { send Two7 to R7 }
+        Two8 from R5 => { send Two8 to R7 }
+        Win1 from R5 => { send Win1 to R7; break }
+        Win2 from R5 => { send Win2 to R7; break }
+        Win3 from R5 => { send Win3 to R7; break }
+        Win4 from R5 => { send Win4 to R7; break }
+        Win5 from R5 => { send Win5 to R7; break }
+        Win6 from R5 => { me: send Win6 to R7; break }
+        Win7 from R5 => { send Win7 to R7; break }
+        Win8 from R5 => { send Win8 to R7; nme: break }
+    }}
+}
+
+actor R7 {
+    snt: send One7 to R8
+
+    repeat { receive alts {
+        One1 from R6 => {
+            send Two1 to R8
+            receive alts {
+                Two1 from R6 =>
+                Two2 from R6 =>
+                Two3 from R6 =>
+                Two4 from R6 =>
+                Two5 from R6 =>
+                Two6 from R6 =>
+                Two7 from R6 =>
+                Two8 from R6 => { break }
+            }
+        }
+        One2 from R6 => {
+            send Two2 to R8
+            receive alts {
+                Two1 from R6 =>
+                Two2 from R6 =>
+                Two3 from R6 =>
+                Two4 from R6 =>
+                Two5 from R6 =>
+                Two6 from R6 =>
+                Two7 from R6 =>
+                Two8 from R6 => { break }
+            }
+        }
+        One3 from R6 => {
+            send Two3 to R8
+            receive alts {
+                Two1 from R6 =>
+                Two2 from R6 =>
+                Two3 from R6 =>
+                Two4 from R6 =>
+                Two5 from R6 =>
+                Two6 from R6 =>
+                Two7 from R6 =>
+                Two8 from R6 => { break }
+            }
+        }
+        One4 from R6 => {
+            send Two4 to R8
+            receive alts {
+                Two1 from R6 =>
+                Two2 from R6 =>
+                Two3 from R6 =>
+                Two4 from R6 =>
+                Two5 from R6 =>
+                Two6 from R6 =>
+                Two7 from R6 =>
+                Two8 from R6 => { break }
+            }
+        }
+        One5 from R6 => {
+            send Two5 to R8
+            receive alts {
+                Two1 from R6 =>
+                Two2 from R6 =>
+                Two3 from R6 =>
+                Two4 from R6 =>
+                Two5 from R6 =>
+                Two6 from R6 =>
+                Two7 from R6 =>
+                Two8 from R6 => { break }
+            }
+        }
+        One6 from R6 => {
+            send Two6 to R8
+            receive alts {
+                Two1 from R6 =>
+                Two2 from R6 =>
+                Two3 from R6 =>
+                Two4 from R6 =>
+                Two5 from R6 =>
+                Two6 from R6 =>
+                Two7 from R6 =>
+                Two8 from R6 => { break }
+            }
+        }
+        One7 from R6 => { send Win7 to R8; break }
+        One8 from R6 => {
+            send Two8 to R8
+            receive alts {
+                Two1 from R6 =>
+                Two2 from R6 =>
+                Two3 from R6 =>
+                Two4 from R6 =>
+                Two5 from R6 =>
+                Two6 from R6 =>
+                Two7 from R6 => { send One8 to R8; receive alts { One8 from R6 => { send Win8 to R8; break } } }
+                Two8 from R6 => { break }
+            }
+        }
+        Win1 from R6 => { send Win1 to R8; break }
+        Win2 from R6 => { send Win2 to R8; break }
+        Win3 from R6 => { send Win3 to R8; break }
+        Win4 from R6 => { send Win4 to R8; break }
+        Win5 from R6 => { send Win5 to R8; break }
+        Win6 from R6 => { send Win6 to R8; break }
+        Win7 from R6 => { send Win7 to R8; break }
+        Win8 from R6 => { send Win8 to R8; break }
+    }}
+
+    repeat { receive alts {
+        One1 from R6 => { send One1 to R8 }
+        One2 from R6 => { send One2 to R8 }
+        One3 from R6 => { send One3 to R8 }
+        One4 from R6 => { send One4 to R8 }
+        One5 from R6 => { send One5 to R8 }
+        One6 from R6 => { send One6 to R8 }
+        One7 from R6 => { send One7 to R8 }
+        One8 from R6 => { send One8 to R8 }
+        Two1 from R6 => { send Two1 to R8 }
+        Two2 from R6 => { send Two2 to R8 }
+        Two3 from R6 => { send Two3 to R8 }
+        Two4 from R6 => { send Two4 to R8 }
+        Two5 from R6 => { send Two5 to R8 }
+        Two6 from R6 => { send Two6 to R8 }
+        Two7 from R6 => { send Two7 to R8 }
+        Two8 from R6 => { send Two8 to R8 }
+        Win1 from R6 => { send Win1 to R8; break }
+        Win2 from R6 => { send Win2 to R8; break }
+        Win3 from R6 => { send Win3 to R8; break }
+        Win4 from R6 => { send Win4 to R8; break }
+        Win5 from R6 => { send Win5 to R8; break }
+        Win6 from R6 => { send Win6 to R8; break }
+        Win7 from R6 => { me: send Win7 to R8; break }
+        Win8 from R6 => { send Win8 to R8; nme: break }
+    }}
+}
+
+actor R8 {
+    snt: send One8 to R1
+
+    repeat { receive alts {
+        One1 from R7 => {
+            send Two1 to R1
+            receive alts {
+                Two1 from R7 =>
+                Two2 from R7 =>
+                Two3 from R7 =>
+                Two4 from R7 =>
+                Two5 from R7 =>
+                Two6 from R7 =>
+                Two7 from R7 =>
+                Two8 from R7 => { break }
+            }
+        }
+        One2 from R7 => {
+            send Two2 to R1
+            receive alts {
+                Two1 from R7 =>
+                Two2 from R7 =>
+                Two3 from R7 =>
+                Two4 from R7 =>
+                Two5 from R7 =>
+                Two6 from R7 =>
+                Two7 from R7 =>
+                Two8 from R7 => { break }
+            }
+        }
+        One3 from R7 => {
+            send Two3 to R1
+            receive alts {
+                Two1 from R7 =>
+                Two2 from R7 =>
+                Two3 from R7 =>
+                Two4 from R7 =>
+                Two5 from R7 =>
+                Two6 from R7 =>
+                Two7 from R7 =>
+                Two8 from R7 => { break }
+            }
+        }
+        One4 from R7 => {
+            send Two4 to R1
+            receive alts {
+                Two1 from R7 =>
+                Two2 from R7 =>
+                Two3 from R7 =>
+                Two4 from R7 =>
+                Two5 from R7 =>
+                Two6 from R7 =>
+                Two7 from R7 =>
+                Two8 from R7 => { break }
+            }
+        }
+        One5 from R7 => {
+            send Two5 to R1
+            receive alts {
+                Two1 from R7 =>
+                Two2 from R7 =>
+                Two3 from R7 =>
+                Two4 from R7 =>
+                Two5 from R7 =>
+                Two6 from R7 =>
+                Two7 from R7 =>
+                Two8 from R7 => { break }
+            }
+        }
+        One6 from R7 => {
+            send Two6 to R1
+            receive alts {
+                Two1 from R7 =>
+                Two2 from R7 =>
+                Two3 from R7 =>
+                Two4 from R7 =>
+                Two5 from R7 =>
+                Two6 from R7 =>
+                Two7 from R7 =>
+                Two8 from R7 => { break }
+            }
+        }
+        One7 from R7 => {
+            send Two7 to R1
+            receive alts {
+                Two1 from R7 =>
+                Two2 from R7 =>
+                Two3 from R7 =>
+                Two4 from R7 =>
+                Two5 from R7 =>
+                Two6 from R7 =>
+                Two7 from R7 =>
+                Two8 from R7 => { break }
+            }
+        }
+        One8 from R7 => { send Win8 to R1; break }
+        Win1 from R7 => { send Win1 to R1; break }
+        Win2 from R7 => { send Win2 to R1; break }
+        Win3 from R7 => { send Win3 to R1; break }
+        Win4 from R7 => { send Win4 to R1; break }
+        Win5 from R7 => { send Win5 to R1; break }
+        Win6 from R7 => { send Win6 to R1; break }
+        Win7 from R7 => { send Win7 to R1; break }
+        Win8 from R7 => { send Win8 to R1; break }
+    }}
+
+    repeat { receive alts {
+        One1 from R7 => { send One1 to R1 }
+        One2 from R7 => { send One2 to R1 }
+        One3 from R7 => { send One3 to R1 }
+        One4 from R7 => { send One4 to R1 }
+        One5 from R7 => { send One5 to R1 }
+        One6 from R7 => { send One6 to R1 }
+        One7 from R7 => { send One7 to R1 }
+        One8 from R7 => { send One8 to R1 }
+        Two1 from R7 => { send Two1 to R1 }
+        Two2 from R7 => { send Two2 to R1 }
+        Two3 from R7 => { send Two3 to R1 }
+        Two4 from R7 => { send Two4 to R1 }
+        Two5 from R7 => { send Two5 to R1 }
+        Two6 from R7 => { send Two6 to R1 }
+        Two7 from R7 => { send Two7 to R1 }
+        Two8 from R7 => { send Two8 to R1 }
+        Win1 from R7 => { send Win1 to R1; break }
+        Win2 from R7 => { send Win2 to R1; break }
+        Win3 from R7 => { send Win3 to R1; break }
+        Win4 from R7 => { send Win4 to R1; break }
+        Win5 from R7 => { send Win5 to R1; break }
+        Win6 from R7 => { send Win6 to R1; break }
+        Win7 from R7 => { send Win7 to R1; nme: break }
+        Win8 from R7 => { me: send Win8 to R1; break }
+    }}
+}
+
+specs {
+    ltl SingleLeader: "G (!((R1.me || R2.me || R3.me || R4.me) && (R5.me || R6.me || R7.me || R8.me)) && !((R1.me || R2.me) && (R3.me || R4.me)) && !((R1.me) && (R2.me)) && !((R3.me) && (R4.me)) && !((R5.me || R6.me) && (R7.me || R8.me)) && !((R5.me) && (R6.me)) && !((R7.me) && (R8.me)))";
+    ltl LeaderElected: "F (R1.me || R2.me || R3.me || R4.me || R5.me || R6.me || R7.me || R8.me)";
+    ltl MaxIdIsLeader: "F R8.me";
+    ltl ProtocolFinishes: "F (R1.ACTOR_END && R2.ACTOR_END && R3.ACTOR_END && R4.ACTOR_END && R5.ACTOR_END && R6.ACTOR_END && R7.ACTOR_END && R8.ACTOR_END)";
+}

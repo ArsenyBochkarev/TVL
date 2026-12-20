@@ -1,0 +1,82 @@
+abstract reactiveclass Endpoint (20) {
+    abstract msgsrv tok();
+}
+
+reactiveclass Leaf extends Endpoint (20) {
+    knownrebecs {
+        Endpoint parent;
+    }
+
+    Leaf() {
+        self.start();
+    }
+
+    msgsrv start() {
+        parent.tok();
+    }
+
+    msgsrv tok() {
+    }
+}
+
+reactiveclass Relay extends Endpoint (20) {
+    knownrebecs {
+        Endpoint parent;
+        Endpoint child;
+    }
+
+    Relay() {
+    }
+
+    msgsrv tok() {
+        if (sender == child) {
+            parent.tok();
+        } else {
+            child.tok();
+        }
+    }
+}
+
+reactiveclass Controller extends Endpoint (20) {
+    knownrebecs {
+        Endpoint a;
+        Endpoint c;
+    }
+    statevars {
+        int received;
+        boolean aFirst;
+    }
+
+    Controller() {
+        received = 0;
+        aFirst = false;
+    }
+
+    msgsrv tok() {
+        if (received == 0) {
+            aFirst = sender == a;
+        }
+        received++;
+        if (received == 2) {
+            if (aFirst) {
+                a.tok();
+                c.tok();
+            } else {
+                c.tok();
+                a.tok();
+            }
+        }
+    }
+}
+
+main {
+    Leaf v1(v2):();
+    Relay v2(v3, v1):();
+    Relay v3(v4, v2):();
+    Relay v4(v5, v3):();
+    Controller v5(v4, v6):();
+    Relay v6(v5, v7):();
+    Relay v7(v6, v8):();
+    Relay v8(v7, v9):();
+    Leaf v9(v8):();
+}

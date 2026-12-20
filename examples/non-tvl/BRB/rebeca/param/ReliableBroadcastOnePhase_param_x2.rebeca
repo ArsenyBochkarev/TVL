@@ -1,0 +1,137 @@
+reactiveclass Initiator (20) {
+    knownrebecs {
+        Peer peer1;
+        Peer peer2;
+        Peer peer3;
+        Peer peer4;
+        Peer peer5;
+        Peer peer6;
+        Peer peer7;
+    }
+    statevars {
+        int echoes;
+        boolean finished;
+    }
+
+    Initiator() {
+        self.start();
+    }
+
+    msgsrv start() {
+        echoes = 0;
+        finished = false;
+        if (?(true, false)) {
+            peer1.init();
+            peer2.init();
+            peer3.init();
+            peer4.init();
+            peer5.init();
+            peer6.init();
+            peer7.init();
+            peer1.echo();
+            peer2.echo();
+            peer3.echo();
+            peer4.echo();
+            peer5.echo();
+            peer6.echo();
+            peer7.echo();
+
+        }
+    }
+
+    msgsrv echo() {
+        if (!finished) {
+            echoes++;
+            if (echoes >= 2) {
+                finished = true;
+            }
+        }
+    }
+}
+
+reactiveclass Peer (20) {
+    knownrebecs {
+        Initiator peer1;
+        Peer peer2;
+        Peer peer3;
+        Peer peer4;
+        Peer peer5;
+        Peer peer6;
+        Peer peer7;
+    }
+    statevars {
+        boolean initMode;
+        boolean initialSeen;
+        boolean sentEcho;
+        boolean finished;
+        int echoes;
+        int signals;
+    }
+
+    Peer() {
+        self.start();
+    }
+
+    msgsrv start() {
+        initMode = ?(true, false);
+        initialSeen = false;
+        sentEcho = false;
+        finished = false;
+        echoes = 0;
+        signals = 0;
+    }
+
+    msgsrv init() {
+        if (!finished) {
+            initialSeen = true;
+            signals++;
+            advance();
+        }
+    }
+
+    msgsrv echo() {
+        if (!finished) {
+            echoes++;
+            signals++;
+            advance();
+        }
+    }
+
+    void advance() {
+        if (initMode) {
+            if (initialSeen && !sentEcho) {
+                peer1.echo();
+                peer2.echo();
+                peer3.echo();
+                peer4.echo();
+                peer5.echo();
+                peer6.echo();
+                peer7.echo();
+                sentEcho = true;
+            }
+            if (sentEcho && echoes >= 2) {
+                finished = true;
+            }
+        } else if (signals >= 2) {
+            peer1.echo();
+            peer2.echo();
+            peer3.echo();
+            peer4.echo();
+            peer5.echo();
+            peer6.echo();
+            peer7.echo();
+            finished = true;
+        }
+    }
+}
+
+main {
+    Initiator n1(n2, n3, n4, n5, n6, n7, n8):();
+    Peer n2(n1, n3, n4, n5, n6, n7, n8):();
+    Peer n3(n1, n2, n4, n5, n6, n7, n8):();
+    Peer n4(n1, n2, n3, n5, n6, n7, n8):();
+    Peer n5(n1, n2, n3, n4, n6, n7, n8):();
+    Peer n6(n1, n2, n3, n4, n5, n7, n8):();
+    Peer n7(n1, n2, n3, n4, n5, n6, n8):();
+    Peer n8(n1, n2, n3, n4, n5, n6, n7):();
+}
