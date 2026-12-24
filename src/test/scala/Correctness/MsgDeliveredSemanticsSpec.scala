@@ -25,6 +25,11 @@ class MsgDeliveredSemanticsSpec extends AnyFunSuite {
       """actor Left { send M to Sink }
         |actor Right { repeat { send M to Sink; receive Ack from Sink } }
         |actor Sink { repeat { receive M from Right; send Ack to Right } }""".stripMargin, 2, false),
+    Scenario("a ranged choice can wait for an empty channel even when another queue already holds the token",
+      """actors [n in 1..2] N {}
+        |instance Source of N[2] { send TOK to Sink; send Start to Gate }
+        |actor Gate { receive Start from Source; send Ready to Sink }
+        |actor Sink { receive Ready from Gate; choose [i in 1..2] { receive TOK from N[i] } }""".stripMargin, 1, false),
     Scenario("a blocked send creates no delivery obligation",
       "actor Source { send M to Sink } actor Sink { receive M from Source }", 0, true),
     Scenario("a receive-only channel creates no delivery obligation",

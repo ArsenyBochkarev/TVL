@@ -20,14 +20,10 @@ actor A {
     } or {
         send TOK to C
         receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
-        choose {
-            send TOK to Side[1]
+        choose [first in 1..2] {
+            send TOK to Side[first]
             receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
-            send TOK to Side[2]
-        } or {
-            send TOK to Side[2]
-            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
-            send TOK to Side[1]
+            send TOK to Side[3-first]
         }
     } or {
         send TOK to Side[2]
@@ -64,16 +60,10 @@ actors [i in 1..2] Side {
 actor C {
     receive alts {
         TOK from A => {
-            choose {
-                send TOK to Side[1]
+            choose [first in 1..2] {
+                send TOK to Side[first]
                 receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
-                send TOK to Side[2]
-                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
-                send TOK to A
-            } or {
-                send TOK to Side[2]
-                receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
-                send TOK to Side[1]
+                send TOK to Side[3-first]
                 receive alts { TOK from A => TOK from Side[1] => TOK from Side[2] => { skip } }
                 send TOK to A
             }

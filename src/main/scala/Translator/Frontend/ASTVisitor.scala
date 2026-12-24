@@ -215,7 +215,7 @@ class ASTVisitor(val debug: Boolean = false) {
     // CHOOSE
     else if (ctx.choose_stmt() != null) {
       val chooseStmt = ctx.choose_stmt()
-      val branches = chooseStmt.block().asScala
+      val branches = chooseStmt.choose_case().asScala.map(_.block())
       val branchStarts = branches.map(_ => nextId()).toList
       val afterChoice = nextId()
 

@@ -64,8 +64,10 @@ receive_case: receive_header+ block;
 receive_header: msg_name FROM actor_name arrow='=>';
 otherwise_case: OTHERWISE '=>' block;
 
-// choose { ... } or { ... }...
-choose_stmt: CHOOSE block (OR block)+;
+// At least two alternatives must remain after expanding all ranges
+choose_stmt: CHOOSE choose_case (OR choose_case)*;
+choose_case: choice_range? block;
+choice_range: '[' name IN index_expr '..' index_expr ']';
 
 // repeat { ... }
 // repeat <index expression> { ... }

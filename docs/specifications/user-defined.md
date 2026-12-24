@@ -41,6 +41,6 @@ specs {
 }
 ```
 
-In this example, `A[2].seen[1]` refers to the copy for `Vote[5]`, and `A[2].seen[2]` to the copy for `Vote[6]`. A formula must supply one branch number for each enclosing block copied during expansion, from outermost to innermost. Labels in ordinary blocks and in `otherwise` inherit the enclosing path. See the [nested receive example](../syntax/description.md#receive-alts).
+In this example, `A[2].seen[1]` refers to the copy for `Vote[5]`, and `A[2].seen[2]` to the copy for `Vote[6]`. A formula must supply one branch number for each enclosing block copied during expansion, from outermost to innermost. Both [`receive alts`](../syntax/description.md#receive-alts) and [`choose`](../syntax/description.md#choice-ranges) number their expanded branches from 1. Labels in ordinary blocks and in `otherwise` inherit the enclosing path.
 
 When updating an older formula that used message or sender indices as label suffixes, look up the position of the intended branch after expansion. For example, if the only header is `T[j in 2..3] from Head => { seen: skip }`, an old formula for receiving `T[2]` used `seen[2]`. Change it to `seen[1]`. Keeping `seen[2]` would select the branch for `T[3]`.

@@ -110,6 +110,20 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(error.getMessage.contains("line 2:13: message count exceeds 2147483647"), error.getMessage)
   }
 
+  test("choice ranges expand to one ordinary Core-TVL choose before IR generation") {
+    assertExpansion(
+      """module Pick actor A {
+        |    pick: choose [i in 1..2] { loop: repeat i { skip } }
+        |          or [i in 3..2] { skip }
+        |          or { cancel: skip }
+        |}""".stripMargin,
+      s"""module Pick actor A {
+        |    pick: choose { ${label("loop", 1)}: repeat 1 { skip } }
+        |          or { ${label("loop", 2)}: repeat 2 { skip } }
+        |          or { cancel: skip }
+        |}""".stripMargin)
+  }
+
   test("empty destination ranges produce one skip and zero-count sends produce one skip per destination") {
     val receivers = (1 to 3).map(i => s"actor ${actor("R", i)} {}").mkString(" ")
     assertExpansion(

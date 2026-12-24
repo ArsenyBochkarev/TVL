@@ -43,9 +43,9 @@ instance Head of R[1] {
 
 `instance Head of R[1]` replaces the whole body of `R[1]`. The specialization name is an alias of the user's choice. `Head` and `R[1]` address the same actor in sends, receives, interaction lists and specifications. An index can have one specialization. Only the selected body is expanded. The actor family declaration binds `i` in its interaction list and common body. In the example above, `R[3]` sends to `R[1]`, whose replacement body sends to `R[2]`.
 
-Indices are evaluated during expansion. Expressions support parentheses, unary `+` and `-`, and the binary integer operators `+`, `-`, `*`, `/` and `%`. Division truncates toward zero, and a zero divisor is an error. Index ranges in statements are available only in the common body of an actor family.
+Indices are evaluated during expansion. Expressions support parentheses, unary `+` and `-`, and the binary integer operators `+`, `-`, `*`, `/` and `%`. Division truncates toward zero, and a zero divisor is an error.
 
-Both bounds of every range must evaluate to nonnegative integers. This applies to actor family declarations, destination ranges and the message and sender ranges in `receive alts`, including in cyclic actor families. For example, `2..1` is an empty range in a statement, while `0..-1` is an error.
+[`choose`](#choose) accepts ranges in `actor`, `actors` and `instance` bodies. Destination ranges in `send` and message and sender ranges in `receive alts` are available only in the common body of an actor family. Both bounds of every range must evaluate to nonnegative integers, even in cyclic actor families. For example, `2..1` is an empty range in a statement, while `0..-1` is an error.
 
 By default, an address outside the declared interval is an error. To enable wraparound, place `cyclic` after the upper bound, inside the brackets. In the common body, references to individual members of the same actor family then wrap at both ends. For example, in the ring above `R[i+1]` at `i = 3` denotes `R[1]`. References from another actor family, a specialization, a standalone actor or a specification are checked against the declared bounds. An external reference to `R[-1]` in this example is an error because the declared indices are `1..3`. Nonempty actor ranges must fit within the declared bounds even for a cyclic actor family.
 
@@ -172,7 +172,7 @@ receive alts {
 ```
 
 ### `choose`
-Nondeterministically selects one of the provided execution branches.
+The actor nondeterministically selects one branch in a single step. Other actors may run before the first statement of the selected branch executes.
 ```
 choose {
     send TokenSuccess to Node;
@@ -180,6 +180,33 @@ choose {
     send TokenFailure to Node;
 }
 ```
+
+#### Choice ranges
+
+A range after `choose` or any `or` is a macro that applies only to the following block. Before IR generation the translator expands all groups into a single ordinary Core-TVL `choose`. Each `[i in lo..hi]` group contributes one branch per integer from `lo` to `hi` inclusive, in ascending order. The index exists only during expansion.
+
+```tvl
+select: choose [i in 1..2] {
+    sent: send Request to N[i]
+    receive Ack from N[i]
+} or [i in 5..6] {
+    sent: send Notify to N[i]
+} or {
+    cancel: send Cancel to Coordinator
+}
+```
+
+This is one choice with five branches. The first two send a request to `N[1]` or `N[2]` and wait for an acknowledgement from the same actor. The next two notify `N[5]` or `N[6]`. The last branch cancels the operation. Branch order gives no priority, and overlapping ranges contribute their branches independently.
+
+As in [`receive alts`](#receive-alts), branch positions start at 1 and run across the entire expanded `choose`. Each label in a ranged block gains the suffix `[branch position]`, even for a range with a single value. Ordinary branches count toward the numbering and keep their enclosing label path. Empty ranges consume no positions.
+
+If the example runs in actor `A`, the four sends to `N` have labels `A.sent[1]` through `A.sent[4]`. For example, `A.sent[3]` identifies the notification to `N[5]`. The choice itself is `A.select`, and the fifth branch sends at `A.cancel`. Nested choices and receives start their own numbering in each copy. A reference such as `A.sent[2][1]` uses the outer position first.
+
+The bounds use indices already in scope. Each copy binds `i` only within its block, including in the bounds of nested ranges. Sibling groups can reuse the same name. Rebinding an enclosing index is an error. References such as `N[i]` follow the usual addressing rules of the enclosing actor. A nested `choose` remains a separate choice at its original position.
+
+A range with `lo > hi` contributes no branches. Equal bounds contribute one. At least two branches must remain after expansion. A single group such as `choose [i in 1..3] { receive TOK from N[i] }` is sufficient. The choice does not check the queues. Even if only `N[2]` has sent `TOK`, the actor can choose `N[1]` and block waiting for it.
+
+The translator allows up to 100,000 branches generated by choice ranges per module, including copies in nested choices and actor families. Exceeding this limit stops translation at the offending range. Ordinary branches do not count toward the limit.
 
 ### `repeat`
 The count in `repeat` is an integer expression evaluated during expansion. Its value must be between 0 and 2147483647 inclusive. For example, in `actors [i in 0..3] R { repeat i { send Token[i] to Sink } }`, the four actors send 0, 1, 2 and 3 messages respectively. Without a count, `repeat` runs until a `break`.

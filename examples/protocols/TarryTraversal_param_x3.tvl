@@ -19,42 +19,20 @@ actors [i in 1..12 cyclic] N {
 }
 
 instance A of N[1] {
-    choose {
-        send TOK to N[2]
+    // Neighbors 1, 2, 3 correspond to N[2], C and N[12] via N[5*k - 3].
+    choose [first in 1..3] {
+        send TOK to N[5*first - 3]
         receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
-        choose {
-            send TOK to C
-            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
 
-            send TOK to N[12]
-        } or {
-            send TOK to N[12]
+        // Exclude the first neighbor. The three positions sum to 6.
+        choose [second in 1..first-1] {
+            send TOK to N[5*second - 3]
             receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
-            send TOK to C
-        }
-    } or {
-        send TOK to C
-        receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
-        choose {
-            send TOK to N[2]
+            send TOK to N[5*(6-first-second) - 3]
+        } or [second in first+1..3] {
+            send TOK to N[5*second - 3]
             receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
-            send TOK to N[12]
-        } or {
-            send TOK to N[12]
-            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
-            send TOK to N[2]
-        }
-    } or {
-        send TOK to N[12]
-        receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
-        choose {
-            send TOK to N[2]
-            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
-            send TOK to C
-        } or {
-            send TOK to C
-            receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
-            send TOK to N[2]
+            send TOK to N[5*(6-first-second) - 3]
         }
     }
     receive alts { TOK from N[2] => TOK from C => TOK from N[12] => { skip } }
@@ -64,31 +42,20 @@ instance A of N[1] {
 instance C of N[7] {
     receive alts {
         TOK from A => {
-            choose {
-                send TOK to N[6]
+            choose [reverse in 0..1] {
+                send TOK to N[6 + 2*reverse]
                 receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
-                send TOK to N[8]
-                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
-                send TOK to A
-            } or {
-                send TOK to N[8]
-                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
-                send TOK to N[6]
+                send TOK to N[8 - 2*reverse]
                 receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
                 send TOK to A
             }
         }
         TOK from N[6] => {
-            choose {
-                send TOK to A
+            // Visit A (N[1]) and N[8] in either order before returning the token.
+            choose [reverse in 0..1] {
+                send TOK to N[1 + 7*reverse]
                 receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
-                send TOK to N[8]
-                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
-                send TOK to N[6]
-            } or {
-                send TOK to N[8]
-                receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
-                send TOK to A
+                send TOK to N[8 - 7*reverse]
                 receive alts { TOK from A => TOK from N[6] => TOK from N[8] => { skip } }
                 send TOK to N[6]
             }
