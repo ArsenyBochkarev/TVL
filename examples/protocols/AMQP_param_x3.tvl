@@ -19,123 +19,15 @@ actors [i in 1..12] Client {
 actor Gateway {
     repeat 12 {
         repeat {
-            receive alts {
-                PayReq from Client[1] => { send PayReq[1] to Broker }
-                Thanks from Client[1] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[2] => { send PayReq[2] to Broker }
-                Thanks from Client[2] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[3] => { send PayReq[3] to Broker }
-                Thanks from Client[3] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[4] => { send PayReq[4] to Broker }
-                Thanks from Client[4] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[5] => { send PayReq[5] to Broker }
-                Thanks from Client[5] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[6] => { send PayReq[6] to Broker }
-                Thanks from Client[6] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[7] => { send PayReq[7] to Broker }
-                Thanks from Client[7] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[8] => { send PayReq[8] to Broker }
-                Thanks from Client[8] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[9] => { send PayReq[9] to Broker }
-                Thanks from Client[9] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[10] => { send PayReq[10] to Broker }
-                Thanks from Client[10] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[11] => { send PayReq[11] to Broker }
-                Thanks from Client[11] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
-                    }
-                }
-            }
-            receive alts {
-                PayReq from Client[12] => { send PayReq[12] to Broker }
-                Thanks from Client[12] => { break }
-                otherwise => {
-                    receive alts {
-                        PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                        Thanks from Client[j in 1..12] => { break }
+            expand [p in 1..12] {
+                receive alts {
+                    PayReq from Client[p] => { send PayReq[p] to Broker }
+                    Thanks from Client[p] => { break }
+                    otherwise => {
+                        receive alts {
+                            PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
+                            Thanks from Client[j in 1..12] => { break }
+                        }
                     }
                 }
             }

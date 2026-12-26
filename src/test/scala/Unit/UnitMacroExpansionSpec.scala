@@ -110,6 +110,26 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(error.getMessage.contains("line 2:13: message count exceeds 2147483647"), error.getMessage)
   }
 
+  test("expand splices consecutive commands into a Core-TVL repeat and remains usable as a name") {
+    assertExpansion(
+      """module expand actor A {
+        |    repeat 3 {
+        |        expand: expand [expand in 5..6] {
+        |            sent: send expand[expand] to B
+        |            receive Ack from B
+        |        }
+        |    }
+        |} actor B {}""".stripMargin,
+      s"""module expand actor A {
+         |    repeat 3 {
+         |        expand: ${label("sent", 1)}: send ${msg("expand", 5)} to B
+         |        receive Ack from B
+         |        ${label("sent", 2)}: send ${msg("expand", 6)} to B
+         |        receive Ack from B
+         |    }
+         |} actor B {}""".stripMargin)
+  }
+
   test("choice ranges expand to one ordinary Core-TVL choose before IR generation") {
     assertExpansion(
       """module Pick actor A {

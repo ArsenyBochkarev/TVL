@@ -21,7 +21,7 @@ actor_def: (ACTOR | ACTORS family_range) actor_name (INTERACTS WITH actor_list)?
 family_range: '[' name IN index_expr '..' index_expr CYCLIC? ']';
 
 // The new contextual keywords can still be used as names
-name: IDENTIFIER | ACTORS | CYCLIC | IN | INSTANCE | OF;
+name: IDENTIFIER | ACTORS | CYCLIC | IN | INSTANCE | OF | EXPAND;
 actor_name: name ('[' index_slot ']')?;
 actor_list: actor_name (',' actor_name)*;
 
@@ -41,6 +41,7 @@ statement:
     | receive_stmt
     | receive_alts_stmt
     | choose_stmt
+    | expand_stmt
     | repeat_stmt
     | parallel_stmt
     | break_stmt
@@ -66,8 +67,9 @@ otherwise_case: OTHERWISE '=>' block;
 
 // At least two alternatives must remain after expanding all ranges
 choose_stmt: CHOOSE choose_case (OR choose_case)*;
-choose_case: choice_range? block;
-choice_range: '[' name IN index_expr '..' index_expr ']';
+choose_case: index_range? block;
+expand_stmt: EXPAND index_range block;
+index_range: '[' name IN index_expr '..' index_expr ']';
 
 // repeat { ... }
 // repeat <index expression> { ... }
@@ -97,6 +99,7 @@ ALTS: 'alts';
 OTHERWISE: 'otherwise';
 CHOOSE: 'choose';
 OR: 'or';
+EXPAND: 'expand';
 REPEAT: 'repeat';
 BREAK: 'break';
 PARALLEL: 'parallel';

@@ -16,8 +16,8 @@ import scala.jdk.CollectionConverters.*
   * 3. Pass the token stream directly to the ANTLR parser to build the new parse tree that ASTVisitor uses to generate IR
   */
 object MacroExpansion {
-  // Count generated branches across the module so nested choices share the same limit
-  private val MaxChoiceCopies = 100_000
+  // Nested expand and ranged choose statements share a module-wide limit
+  private val MaxBlockCopies = 100_000
 
   def expand(tree: ProgramContext, tokens: CommonTokenStream): ProgramContext =
     new Expansion(tree, tokens).run()
@@ -71,7 +71,9 @@ object MacroExpansion {
 
   private case class Family(name: String, binder: String, bounds: Bounds, cyclic: Boolean)
   private case class Scope(actor: String = "", family: Option[Family] = None,
-                           bindings: Map[String, BigInt] = Map.empty, branchPath: List[BigInt] = Nil)
+                           bindings: Map[String, BigInt] = Map.empty, labelPath: List[BigInt] = Nil) {
+    def atCopy(position: Int): Scope = copy(labelPath = labelPath :+ BigInt(position))
+  }
   private case class Binding(name: String, bounds: Bounds)
 
   private class Expansion(tree: ProgramContext, tokens: CommonTokenStream) {
@@ -83,7 +85,7 @@ object MacroExpansion {
     private val labels = mutable.Map.empty[String, mutable.LinkedHashSet[(String, List[BigInt])]]
     private val indexedLabels = mutable.Map.empty[String, Set[String]]
     private val output = new java.util.ArrayList[Token]()
-    private var choiceCopies = BigInt(0)
+    private var blockCopies = BigInt(0)
 
     private def reserve(name: String, origin: Token): Unit =
       if !declared.add(name) then fail(origin, s"duplicate actor, family, or instance name '$name'")
@@ -233,8 +235,10 @@ object MacroExpansion {
       def scan(node: ParseTree, active: Set[String], copied: Boolean): Unit = node match {
         case p: Parallel_stmtContext if Trees.getAncestors(p).asScala.exists(_.isInstanceOf[Parallel_stmtContext]) =>
           fail(p.getStart, "nested parallel blocks are forbidden")
-        case branch: Choose_caseContext if branch.choice_range() != null =>
-          scan(branch.block(), bind(active, branch.choice_range().name()), copied = true)
+        case branch: Choose_caseContext if branch.index_range() != null =>
+          scan(branch.block(), bind(active, branch.index_range().name()), copied = true)
+        case e: Expand_stmtContext =>
+          scan(e.block(), bind(active, e.index_range().name()), copied = true)
         case branch: Receive_caseContext =>
           val headers = branch.receive_header().asScala
           // A binder in the shared block must avoid the names reserved by any of its headers
@@ -259,11 +263,16 @@ object MacroExpansion {
     private def visit(node: ParseTree, scope: Scope): Unit = node match {
       case item: Block_itemContext =>
         item.label_def().asScala.foreach(emitLabel(_, scope))
+        val start = output.size()
         visit(item.statement(), scope)
+        if output.size() == start && item.label_def(0) != null then
+          val label = item.label_def(0)
+          fail(label.getStart, s"label '${label.name().getText}' has no statement after expansion")
       case s: Send_stmtContext => emitTransfers(s.getStart, s.NUMBER(), s.msg_name(), s.TO(), s.actor_name(), scope)
       case r: Receive_stmtContext => emitTransfers(r.getStart, r.NUMBER(), r.msg_name(), r.FROM(), r.actor_name(), scope)
       case alts: Receive_alts_stmtContext => emitAlts(alts, scope)
       case choice: Choose_stmtContext => emitChoose(choice, scope)
+      case e: Expand_stmtContext => emitExpand(e, scope)
       case r: Repeat_stmtContext if r.index_expr() != null =>
         val expr = r.index_expr()
         val count = evaluate(expr, scope.bindings)
@@ -279,8 +288,8 @@ object MacroExpansion {
 
     private def emitLabel(label: Label_defContext, scope: Scope): Unit = {
       val base = label.getStart.getText
-      val name = Mangling.label(base, scope.branchPath)
-      if !labels(scope.actor).add(base -> scope.branchPath) then
+      val name = Mangling.label(base, scope.labelPath)
+      if !labels(scope.actor).add(base -> scope.labelPath) then
         val qualified = s"${Mangling.display(scope.actor)}.${Mangling.display(name)}"
         fail(label.getStart, s"ambiguous label $qualified")
       emitName(label.getStart, name)
@@ -317,21 +326,44 @@ object MacroExpansion {
       }
     }
 
+    private def blockBinding(r: Index_rangeContext, scope: Scope, kind: String): Binding = {
+      val bounds = evaluateBounds(r.index_expr(0), r.index_expr(1), scope.bindings)
+      blockCopies += bounds.size
+      if blockCopies > MaxBlockCopies then
+        fail(r.getStart, s"$kind exceeds the limit of $MaxBlockCopies copies per module (range $bounds adds ${bounds.size})")
+      Binding(r.name().getText, bounds)
+    }
+
+    private def foreachCopy(binding: Binding, outer: Scope, kind: String)(body: (Scope, Int) => Unit): Unit = {
+      binding.bounds.values.zipWithIndex.foreach { (value, offset) =>
+        val scope = outer.copy(bindings = outer.bindings.updated(binding.name, value))
+        try body(scope, offset + 1)
+        catch case e: FrontendException =>
+          throw new FrontendException(s"${e.getMessage} ($kind ${binding.name}=$value)")
+      }
+    }
+
+    private def emitExpand(stmt: Expand_stmtContext, scope: Scope): Unit = {
+      val binding = blockBinding(stmt.index_range(), scope, "expand")
+      if binding.bounds.size == 0 then emitAs(stmt.getStart, TVLParser.SKIP_RULE, "skip")
+      else
+        // Splice just the statements into the enclosing block, without the braces
+        val items = stmt.block().block_item().asScala
+        foreachCopy(binding, scope, "expand") { (copy, position) =>
+          val bodyScope = copy.atCopy(position)
+          items.foreach(visit(_, bodyScope))
+        }
+    }
+
     // Both choose and receive alts count all surviving branches, but only copied blocks add a label index
     private def visitBranch(block: BlockContext, scope: Scope, number: Int, copied: Boolean): Unit = {
-      val bodyScope = if copied then scope.copy(branchPath = scope.branchPath :+ BigInt(number)) else scope
+      val bodyScope = if copied then scope.atCopy(number) else scope
       visit(block, bodyScope)
     }
 
     private def emitChoose(choice: Choose_stmtContext, scope: Scope): Unit = {
       val groups = choice.choose_case().asScala.map { branch =>
-        val binding = Option(branch.choice_range()).map { r =>
-          val bounds = evaluateBounds(r.index_expr(0), r.index_expr(1), scope.bindings)
-          choiceCopies += bounds.size
-          if choiceCopies > MaxChoiceCopies then
-            fail(r.getStart, s"ranged choose exceeds the limit of $MaxChoiceCopies copies per module (range $bounds adds ${bounds.size})")
-          Binding(r.name().getText, bounds)
-        }
+        val binding = Option(branch.index_range()).map(blockBinding(_, scope, "ranged choose"))
         branch.block() -> binding
       }
       val count = groups.iterator.map { (_, binding) => binding.fold(BigInt(1))(_.bounds.size) }.sum
@@ -351,12 +383,7 @@ object MacroExpansion {
       groups.foreach {
         case (block, None) => emitBranch(block, scope, copied = false)
         case (block, Some(binding)) =>
-          binding.bounds.values.foreach { i =>
-            val branch = scope.copy(bindings = scope.bindings.updated(binding.name, i))
-            try emitBranch(block, branch, copied = true)
-            catch case e: FrontendException =>
-              throw new FrontendException(s"${e.getMessage} (choose ${binding.name}=$i)")
-          }
+          foreachCopy(binding, scope, "choose") { (branch, _) => emitBranch(block, branch, copied = true) }
       }
     }
 
