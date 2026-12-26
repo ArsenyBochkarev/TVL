@@ -8,15 +8,10 @@ actors [i in 1..2] Leaf {
 
 actor B {
     receive alts {
-        TOK from Leaf[1] => {
-            receive TOK from Leaf[2]
-            send TOK to Leaf[1]
-            send TOK to Leaf[2]
-        }
-        TOK from Leaf[2] => {
-            receive TOK from Leaf[1]
-            send TOK to Leaf[2]
-            send TOK to Leaf[1]
+        TOK from Leaf[first in 1..2] => {
+            receive TOK from Leaf[3-first]
+            send TOK to Leaf[first]
+            send TOK to Leaf[3-first]
         }
     }
 }

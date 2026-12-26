@@ -30,6 +30,15 @@ class MsgDeliveredSemanticsSpec extends AnyFunSuite {
         |instance Source of N[2] { send TOK to Sink; send Start to Gate }
         |actor Gate { receive Start from Source; send Ready to Sink }
         |actor Sink { receive Ready from Gate; choose [i in 1..2] { receive TOK from N[i] } }""".stripMargin, 1, false),
+    Scenario("a client sends to a range of workers and receives both replies through a specialized collector",
+      """actor Client {
+        |  send Job to N[2..3]
+        |  repeat 2 { receive alts { Done[j in 2..3] from Collector => { skip } } }
+        |}
+        |actors [i in 1..3] N { receive Job from Client; send Result[i] to Collector }
+        |instance Collector of N[1] {
+        |  repeat 2 { receive alts { Result[j] from N[j in 2..3] => { send Done[j] to Client } } }
+        |}""".stripMargin, 1, true),
     Scenario("a blocked send creates no delivery obligation",
       "actor Source { send M to Sink } actor Sink { receive M from Source }", 0, true),
     Scenario("a receive-only channel creates no delivery obligation",

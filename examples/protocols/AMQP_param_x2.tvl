@@ -1,176 +1,176 @@
 module AMQP
 
 actors [i in 1..7] Client {
-    send PayReq to Gateway[1]
-    receive Ack from Broker[1]
+    send PayReq to Gateway
+    receive Ack from Broker
     repeat {
         receive alts {
-            Processed from Broker[1] => {
-                send Thanks to Gateway[1]
+            Processed from Broker => {
+                send Thanks to Gateway
                 break
             }
-            Lost from Broker[1]      => { detect_loss: send PayReq to Gateway[1] }
-            Ack from Broker[1]       => { skip }
+            Lost from Broker      => { detect_loss: send PayReq to Gateway }
+            Ack from Broker       => { skip }
         }
     }
 }
 
-// Rotate priority until a client finishes, then restart at client 1.
-actors [s in 1..1] Gateway {
+// Rotate priority until a client finishes, then restart at client 1
+actor Gateway {
     repeat 7 {
         repeat {
             receive alts {
-                PayReq from Client[1] => { send PayReq[1] to Broker[1] }
+                PayReq from Client[1] => { send PayReq[1] to Broker }
                 Thanks from Client[1] => { break }
                 otherwise => {
                     receive alts {
-                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker[1] }
+                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker }
                         Thanks from Client[j in 1..7] => { break }
                     }
                 }
             }
             receive alts {
-                PayReq from Client[2] => { send PayReq[2] to Broker[1] }
+                PayReq from Client[2] => { send PayReq[2] to Broker }
                 Thanks from Client[2] => { break }
                 otherwise => {
                     receive alts {
-                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker[1] }
+                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker }
                         Thanks from Client[j in 1..7] => { break }
                     }
                 }
             }
             receive alts {
-                PayReq from Client[3] => { send PayReq[3] to Broker[1] }
+                PayReq from Client[3] => { send PayReq[3] to Broker }
                 Thanks from Client[3] => { break }
                 otherwise => {
                     receive alts {
-                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker[1] }
+                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker }
                         Thanks from Client[j in 1..7] => { break }
                     }
                 }
             }
             receive alts {
-                PayReq from Client[4] => { send PayReq[4] to Broker[1] }
+                PayReq from Client[4] => { send PayReq[4] to Broker }
                 Thanks from Client[4] => { break }
                 otherwise => {
                     receive alts {
-                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker[1] }
+                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker }
                         Thanks from Client[j in 1..7] => { break }
                     }
                 }
             }
             receive alts {
-                PayReq from Client[5] => { send PayReq[5] to Broker[1] }
+                PayReq from Client[5] => { send PayReq[5] to Broker }
                 Thanks from Client[5] => { break }
                 otherwise => {
                     receive alts {
-                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker[1] }
+                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker }
                         Thanks from Client[j in 1..7] => { break }
                     }
                 }
             }
             receive alts {
-                PayReq from Client[6] => { send PayReq[6] to Broker[1] }
+                PayReq from Client[6] => { send PayReq[6] to Broker }
                 Thanks from Client[6] => { break }
                 otherwise => {
                     receive alts {
-                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker[1] }
+                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker }
                         Thanks from Client[j in 1..7] => { break }
                     }
                 }
             }
             receive alts {
-                PayReq from Client[7] => { send PayReq[7] to Broker[1] }
+                PayReq from Client[7] => { send PayReq[7] to Broker }
                 Thanks from Client[7] => { break }
                 otherwise => {
                     receive alts {
-                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker[1] }
+                        PayReq from Client[j in 1..7] => { send PayReq[j] to Broker }
                         Thanks from Client[j in 1..7] => { break }
                     }
                 }
             }
         }
     }
-    send Thanks to Broker[1]
+    send Thanks to Broker
 }
 
-actors [s in 1..1] Broker {
+actor Broker {
     repeat {
         receive alts {
-            PayReq[j in 1..7] from Gateway[1] => {
-                send PayReq[j] to PayProcessor[1]
+            PayReq[j in 1..7] from Gateway => {
+                send PayReq[j] to PayProcessor
                 send Ack to Client[j]
             }
-            Thanks from Gateway[1] => {
-                send Thanks to PayProcessor[1]
+            Thanks from Gateway => {
+                send Thanks to PayProcessor
                 break
             }
             otherwise => {
                 receive alts {
-                    PayReq[j in 1..7] from Gateway[1] => {
-                        send PayReq[j] to PayProcessor[1]
+                    PayReq[j in 1..7] from Gateway => {
+                        send PayReq[j] to PayProcessor
                         send Ack to Client[j]
                     }
-                    Thanks from Gateway[1] => {
-                        send Thanks to PayProcessor[1]
+                    Thanks from Gateway => {
+                        send Thanks to PayProcessor
                         break
                     }
-                    Processed[j in 1..7] from PayProcessor[1] => { send Processed to Client[j] }
-                    Lost[j in 1..7] from PayProcessor[1] => { send Lost to Client[j] }
-                    TryAgain[j in 1..7] from PayProcessor[1] => { send PayReq[j] to PayProcessor[1] }
+                    Processed[j in 1..7] from PayProcessor => { send Processed to Client[j] }
+                    Lost[j in 1..7] from PayProcessor => { send Lost to Client[j] }
+                    TryAgain[j in 1..7] from PayProcessor => { send PayReq[j] to PayProcessor }
                 }
             }
         }
         receive alts {
-            Processed[j in 1..7] from PayProcessor[1] => { send Processed to Client[j] }
-            Lost[j in 1..7] from PayProcessor[1] => { send Lost to Client[j] }
-            TryAgain[j in 1..7] from PayProcessor[1] => { send PayReq[j] to PayProcessor[1] }
+            Processed[j in 1..7] from PayProcessor => { send Processed to Client[j] }
+            Lost[j in 1..7] from PayProcessor => { send Lost to Client[j] }
+            TryAgain[j in 1..7] from PayProcessor => { send PayReq[j] to PayProcessor }
             otherwise => {
                 receive alts {
-                    PayReq[j in 1..7] from Gateway[1] => {
-                        send PayReq[j] to PayProcessor[1]
+                    PayReq[j in 1..7] from Gateway => {
+                        send PayReq[j] to PayProcessor
                         send Ack to Client[j]
                     }
-                    Thanks from Gateway[1] => {
-                        send Thanks to PayProcessor[1]
+                    Thanks from Gateway => {
+                        send Thanks to PayProcessor
                         break
                     }
-                    Processed[j in 1..7] from PayProcessor[1] => { send Processed to Client[j] }
-                    Lost[j in 1..7] from PayProcessor[1] => { send Lost to Client[j] }
-                    TryAgain[j in 1..7] from PayProcessor[1] => { send PayReq[j] to PayProcessor[1] }
+                    Processed[j in 1..7] from PayProcessor => { send Processed to Client[j] }
+                    Lost[j in 1..7] from PayProcessor => { send Lost to Client[j] }
+                    TryAgain[j in 1..7] from PayProcessor => { send PayReq[j] to PayProcessor }
                 }
             }
         }
     }
 }
 
-actors [s in 1..1] PayProcessor {
+actor PayProcessor {
     repeat {
         receive alts {
-            PayReq[1] from Broker[1] => {
+            PayReq[1] from Broker => {
                 choose {
-                    report_loss: send Lost[1] to Broker[1]
+                    report_loss: send Lost[1] to Broker
                 } or {
-                    send TryAgain[1] to Broker[1]
+                    send TryAgain[1] to Broker
                 } or {
-                    send Processed[1] to Broker[1]
+                    send Processed[1] to Broker
                 }
             }
-            PayReq[j in 2..7] from Broker[1] => {
+            PayReq[j in 2..7] from Broker => {
                 choose {
-                    send Lost[j] to Broker[1]
+                    send Lost[j] to Broker
                 } or {
-                    send TryAgain[j] to Broker[1]
+                    send TryAgain[j] to Broker
                 } or {
-                    send Processed[j] to Broker[1]
+                    send Processed[j] to Broker
                 }
             }
-            Thanks from Broker[1] => { break }
+            Thanks from Broker => { break }
         }
     }
 }
 
 specs {
     MsgDeliveredProperty;
-    ltl LossDetectionProperty: "G (PayProcessor[1].report_loss -> F Client[1].detect_loss)";
+    ltl LossDetectionProperty: "G (PayProcessor.report_loss -> F Client[1].detect_loss)";
 }

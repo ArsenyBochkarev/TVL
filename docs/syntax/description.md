@@ -45,7 +45,9 @@ instance Head of R[1] {
 
 Indices are evaluated during expansion. Expressions support parentheses, unary `+` and `-`, and the binary integer operators `+`, `-`, `*`, `/` and `%`. Division truncates toward zero, and a zero divisor is an error.
 
-[`choose`](#choose) accepts ranges in `actor`, `actors` and `instance` bodies. Destination ranges in `send` and message and sender ranges in `receive alts` are available only in the common body of an actor family. Both bounds of every range must evaluate to nonnegative integers, even in cyclic actor families. For example, `2..1` is an empty range in a statement, while `0..-1` is an error.
+The bodies of `actor`, `actors` and `instance` all support destination ranges in [`send`](#send), message and sender ranges in [`receive alts`](#receive-alts) and [choice ranges](#choice-ranges). Only the common actor family body inherits the index from the actor family declaration. All kinds of actors can use local indices bound by `receive alts` and `choose`.
+
+Both bounds of every range must evaluate to nonnegative integers, even in cyclic actor families. For example, `2..1` is an empty range in a statement, while `0..-1` is an error.
 
 By default, an address outside the declared interval is an error. To enable wraparound, place `cyclic` after the upper bound, inside the brackets. In the common body, references to individual members of the same actor family then wrap at both ends. For example, in the ring above `R[i+1]` at `i = 3` denotes `R[1]`. References from another actor family, a specialization, a standalone actor or a specification are checked against the declared bounds. An external reference to `R[-1]` in this example is an error because the declared indices are `1..3`. Nonempty actor ranges must fit within the declared bounds even for a cyclic actor family.
 
@@ -57,7 +59,7 @@ A message is a named token with no payload. Its name can be used directly in a s
 
 An optional index is part of the message name. `Token`, `Token[0]` and `Token[1]` are three distinct tokens. The index expression is evaluated during expansion and must produce a nonnegative integer. At `i = 2` in actor family `S`, `send Token[i+1] to R[i]` sends `Token[3]` to `R[2]`. The receiver can match it with `receive Token[3] from S[2]`. Message indices are independent of actor family bounds. A negative message index such as `Token[-1]` is an error even in a cyclic actor family.
 
-In the common body of an actor family, a `receive alts` header can bind a message index. For example, `Token[j in 0..2] from Client => { send Ack[j] to Client }` creates three alternatives. Receiving `Token[2]` selects the copy that sends `Ack[2]`.
+A `receive alts` header can bind a message index. For example, `Token[j in 0..2] from Client => { send Ack[j] to Client }` creates three alternatives. Receiving `Token[2]` selects the copy that sends `Ack[2]`.
 
 ### `specs`
 A dedicated block to define verification properties. Supports user-defined `ltl` and `ctl` formulas, as well as template properties (e.g., `FinishingProperty`).
@@ -88,7 +90,7 @@ send Token to Receiver;
 send 3 Token to Receiver; // Sends 'Token' 3 times sequentially
 ```
 
-In the common body of an actor family, `send Token to R[lo..hi]` visits each recipient in ascending order, including both endpoints. For example, `send 2 Token to R[1..3]` expands to two sends to `R[1]`, then two to `R[2]`, then two to `R[3]`. Every recipient must exist. If a positive-count range includes the sending actor, the translator rejects the whole statement. With a count of zero, each recipient contributes one `skip`, including the sender. A label before the send refers to the first expanded statement.
+`send Token to R[lo..hi]` visits each recipient in ascending order, including both endpoints. For example, `send 2 Token to R[1..3]` expands to two sends to `R[1]`, then two to `R[2]`, then two to `R[3]`. Every recipient must exist. If a positive-count range includes the sending actor, the translator rejects the whole statement. With a count of zero, each recipient contributes one `skip`, including the sender. A label before the send refers to the first expanded statement.
 
 The message index and both bounds can use indices in scope. For example, in actor family `S`, `send Token[2*i] to R[i..i+1]` at `i = 2` sends `Token[4]` to `R[2]` and then to `R[3]`. To send to every other member of `actors [i in 1..4] R`, use `send Token to R[1..i-1]` followed by `send Token to R[i+1..4]`.
 
@@ -131,7 +133,20 @@ actor Receiver {
 
 `Receiver.waiting` names the receive itself. In a verification formula, `Receiver.reply[1]` names the send after `TokenPing` and `Receiver.reply[2]` the send after `TokenPong`.
 
-In the common body of an actor family, a branch can bind an index on its message, its sender, or both. For `actors [i in 1..4] R`, the following branch has four alternatives. For each value of `j`, it accepts `Token[j]` from either of the two senders, then forwards that token to `Collector[i]` in a separate actor family.
+A branch can bind an index on its message, its sender, or both. In this example, `Sender` sends `INIT` to `N[2]`, `N[3]` and `N[4]` in sequence. It then performs one receive with three alternatives and acknowledges the sender of the selected `ECHO`.
+
+```tvl
+instance Sender of N[1] {
+    snt: send INIT to N[2..4]
+    receive alts {
+        ECHO from N[j in 2..4] => { reply: send Ack to N[j] }
+    }
+}
+```
+
+`Sender.snt` names the first send to `N[2]`. The local index `j` is available in the branch body. In a formula, `Sender.reply[1]` names the acknowledgement to `N[2]`.
+
+For `actors [i in 1..4] R`, the following branch has four alternatives. For each value of `j`, it accepts `Token[j]` from either of the two senders, then forwards that token to `Collector[i]` in a separate actor family.
 
 ```
 receive alts {
@@ -145,7 +160,7 @@ An index bound on either the message or the sender can be used in both fields an
 
 Grouped headers bind their indices independently. Each copy of the shared block can use the indices of its own header and enclosing scopes. For example, if only the first header binds `j`, using `j` in the shared block is an error when the second header produces a copy.
 
-A range is set directly on the message or sender. Both ranges in one header are independent. Their bounds can use the actor family index and any indices bound by enclosing branches. A reversed range has zero alternatives. Every enumerated sender must exist. At least one ordinary alternative must remain after expansion, error otherwise. A single trailing `otherwise` applies to the whole receive.
+Both ranges in one header are independent. Their bounds can use any index already in scope. A reversed range has zero alternatives. Every enumerated sender must exist. At least one ordinary alternative must remain after expansion. A single trailing `otherwise` applies to the whole receive.
 
 After expansion, message branches are numbered from 1 across the entire `receive alts`. Headers are expanded in source order. Within a ranged header, message indices are enumerated in ascending order and, for each message, sender indices are enumerated in ascending order. An empty range contributes no branches and consumes no numbers.
 

@@ -53,56 +53,28 @@ actors [i in 1..4 cyclic] R {
 instance Max of R[4] {
     snt: send One[4] to R[1]
 
-    repeat { receive alts {
-        One[1] from R[3] => {
-            send Two[1] to R[1]
-            receive alts {
-                Two[1] from R[3] =>
-                Two[2] from R[3] =>
-                Two[3] from R[3] =>
-                Two[4] from R[3] => { break }
+    repeat {
+        receive alts {
+            One[j in 1..3] from R[3] => {
+                send Two[j] to R[1]
+                receive alts {
+                    Two[k in 1..4] from R[3] => { break }
+                }
             }
+            One[4] from R[3] => { send Win[4] to R[1]; break }
+            Win[j in 1..4] from R[3] => { send Win[j] to R[1]; break }
         }
-        One[2] from R[3] => {
-            send Two[2] to R[1]
-            receive alts {
-                Two[1] from R[3] =>
-                Two[2] from R[3] =>
-                Two[3] from R[3] =>
-                Two[4] from R[3] => { break }
-            }
-        }
-        One[3] from R[3] => {
-            send Two[3] to R[1]
-            receive alts {
-                Two[1] from R[3] =>
-                Two[2] from R[3] =>
-                Two[3] from R[3] =>
-                Two[4] from R[3] => { break }
-            }
-        }
-        One[4] from R[3] => { send Win[4] to R[1]; break }
+    }
 
-        Win[1] from R[3] => { send Win[1] to R[1]; break }
-        Win[2] from R[3] => { send Win[2] to R[1]; break }
-        Win[3] from R[3] => { send Win[3] to R[1]; break }
-        Win[4] from R[3] => { send Win[4] to R[1]; break }
-    }}
-
-    repeat { receive alts {
-        One[1] from R[3] => { send One[1] to R[1] }
-        One[2] from R[3] => { send One[2] to R[1] }
-        One[3] from R[3] => { send One[3] to R[1] }
-        One[4] from R[3] => { send One[4] to R[1] }
-        Two[1] from R[3] => { send Two[1] to R[1] }
-        Two[2] from R[3] => { send Two[2] to R[1] }
-        Two[3] from R[3] => { send Two[3] to R[1] }
-        Two[4] from R[3] => { send Two[4] to R[1] }
-        Win[1] from R[3] => { send Win[1] to R[1]; break }
-        Win[2] from R[3] => { send Win[2] to R[1]; break }
-        Win[3] from R[3] => { send Win[3] to R[1]; nme: break }
-        Win[4] from R[3] => { me: send Win[4] to R[1]; break }
-    }}
+    repeat {
+        receive alts {
+            One[j in 1..4] from R[3] => { send One[j] to R[1] }
+            Two[j in 1..4] from R[3] => { send Two[j] to R[1] }
+            Win[j in 1..2] from R[3] => { send Win[j] to R[1]; break }
+            Win[3] from R[3] => { send Win[3] to R[1]; nme: break }
+            Win[4] from R[3] => { me: send Win[4] to R[1]; break }
+        }
+    }
 }
 
 specs {

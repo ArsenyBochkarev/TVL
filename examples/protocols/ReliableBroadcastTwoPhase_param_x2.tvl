@@ -57,96 +57,42 @@ actors [i in 1..8] N {
 }
 
 instance Sender of N[1] {
-    snt: send INIT to N[2]
-    send INIT to N[3]
-    send INIT to N[4]
-    send INIT to N[5]
-    send INIT to N[6]
-    send INIT to N[7]
-    send INIT to N[8]
+    snt: send INIT to N[2..8]
 
     choose {
         wait_echo1: repeat 5 {
             receive alts {
-                ECHO from N[2] =>
-                ECHO from N[3] =>
-                ECHO from N[4] =>
-                ECHO from N[5] =>
-                ECHO from N[6] =>
-                ECHO from N[7] =>
-                ECHO from N[8] => { skip }
+                ECHO from N[j in 2..8] => { skip }
             }
         }
         wait_echo3: repeat {
             receive alts {
-                ECHO from N[2] =>
-                ECHO from N[3] =>
-                ECHO from N[4] =>
-                ECHO from N[5] =>
-                ECHO from N[6] =>
-                ECHO from N[7] =>
-                ECHO from N[8] => {
-                    send VOTE to N[2]
-                    send VOTE to N[3]
-                    send VOTE to N[4]
-                    send VOTE to N[5]
-                    send VOTE to N[6]
-                    send VOTE to N[7]
-                    send VOTE to N[8]
+                ECHO from N[j in 2..8] => {
+                    send VOTE to N[2..8]
                     break
                 }
             }
         }
         after_vote: repeat 5 {
             receive alts {
-                VOTE from N[2] =>
-                VOTE from N[3] =>
-                VOTE from N[4] =>
-                VOTE from N[5] =>
-                VOTE from N[6] =>
-                VOTE from N[7] =>
-                VOTE from N[8] => { skip }
+                VOTE from N[j in 2..8] => { skip }
             }
         }
         wait_deliver: repeat {
             receive alts {
-                VOTE from N[2] =>
-                VOTE from N[3] =>
-                VOTE from N[4] =>
-                VOTE from N[5] =>
-                VOTE from N[6] =>
-                VOTE from N[7] =>
-                VOTE from N[8] => { break }
+                VOTE from N[j in 2..8] => { break }
             }
         }
     } or {
         wait_vote1: repeat 5 {
             receive alts {
-                VOTE from N[2] =>
-                VOTE from N[3] =>
-                VOTE from N[4] =>
-                VOTE from N[5] =>
-                VOTE from N[6] =>
-                VOTE from N[7] =>
-                VOTE from N[8] => { skip }
+                VOTE from N[j in 2..8] => { skip }
             }
         }
         wait_vote2: repeat {
             receive alts {
-                VOTE from N[2] =>
-                VOTE from N[3] =>
-                VOTE from N[4] =>
-                VOTE from N[5] =>
-                VOTE from N[6] =>
-                VOTE from N[7] =>
-                VOTE from N[8] => {
-                    send VOTE to N[2]
-                    send VOTE to N[3]
-                    send VOTE to N[4]
-                    send VOTE to N[5]
-                    send VOTE to N[6]
-                    send VOTE to N[7]
-                    send VOTE to N[8]
+                VOTE from N[j in 2..8] => {
+                    send VOTE to N[2..8]
                 }
             }
         }

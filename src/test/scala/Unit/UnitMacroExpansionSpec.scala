@@ -271,6 +271,50 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
          |""".stripMargin)
   }
 
+  test("ranges in ordinary actors and specializations preserve the IR, labels and formulas of explicit transfers") {
+    for ((decl, sender) <- List("actor Sender" -> "Sender", "instance Sender of N[1]" -> actor("N", 1))) {
+      def model(sends: String, echoes: String, done: String) = compile(
+        s"""module Fanout
+           |actors [i in 1..3 cyclic] N {}
+           |$decl {
+           |    first: $sends
+           |    receive alts {
+           |        $echoes
+           |        $done => { seen: skip }
+           |    }
+           |}
+           |specs { ltl P: "F Sender.seen[4]"; }
+           |""".stripMargin)
+      val ranged = model(
+        "send Init to N[2..3]; empty: send Init to N[3..2]",
+        "Gone from N[k in 3..2] => {} Echo from N[i in 2..3] => { send Ack[i] to N[i] }",
+        "Done[j in 4..5] from N[2]")
+      val explicit = model(
+        "send Init to N[2]; send Init to N[3]; empty: skip",
+        "Echo from N[2] => { send Ack[2] to N[2] } Echo from N[3] => { send Ack[3] to N[3] }",
+        "Done[4] from N[2] => Done[5] from N[2]")
+      assert(ranged == explicit)
+      assert(ranged.userSpecs.exists(_.formula == s"F $sender.${label("seen", 4)}"))
+    }
+  }
+
+  test("ranges in ordinary actors and specializations use local indices and strict family bounds") {
+    val cases = List(
+      "send M to N[i..3]" -> "unbound index 'i'",
+      "receive alts { M from N[j in 2..3] => {} } send M to N[j..3]" -> "unbound index 'j'",
+      "send M to N[0..-1]" -> "requires nonnegative bounds",
+      "send M to N[2..4]" -> "N[4] outside family bounds 1..3",
+      "receive alts { M from N[j in 0..1] => {} }" -> "N[0] outside family bounds 1..3",
+      "receive alts { M[j in 4..5] from N[j] => {} }" -> "N[4] outside family bounds 1..3",
+      "receive alts { M[j in 2..1] from N[2] => {} otherwise => {} }" -> "at least one ordinary alternative")
+    for (decl <- List("actor A", "instance A of N[1]"); (body, reason) <- cases) {
+      val error = intercept[FrontendException] {
+        compile(s"module Bounds actors [i in 1..3 cyclic] N {} $decl { $body }")
+      }
+      assert(error.getMessage.contains(reason), error.getMessage)
+    }
+  }
+
   test("grouped headers generate the same IR as explicit branches in ordinary and specialized actors") {
     val grouped = """X from Peer => Y from Peer => { send 2 Ack to Peer; break }
                     |X from Peer => Z from Peer => { break }
@@ -744,9 +788,6 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
       "actors [i in 1..2 cyclic] A {} actors [k in 1..3 cyclic] B { send M to A[k] }",
     "range does not wrap on cyclic family" -> "actors [i in 1..2 cyclic] A { send M to A[1..3] }",
     "sender range does not wrap" -> "actors [i in 1..2 cyclic] A { receive alts { M from A[j in 0..1] => { skip } } }",
-    "range send in ordinary actor" -> "actors [i in 1..2] A {} actor B { send M to A[1..2] }",
-    "range branch in specialization" ->
-      "actors [i in 1..2] A {} instance Head of A[1] { receive alts { M[j in 1..2] from A[2] => { skip } } }",
     "out-of-range specialization" -> "actors [i in 1..2] A {} instance Head of A[0] {}",
     "duplicate specialization" -> "actors [i in 1..2] A {} instance Head of A[1] {} instance Leader of A[1] {}",
     "family index in specialization" -> "actors [i in 1..2] A {} instance Head of A[1] { send M[i] to Head }",

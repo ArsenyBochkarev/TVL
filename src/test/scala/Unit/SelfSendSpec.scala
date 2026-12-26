@@ -17,6 +17,7 @@ class SelfSendSpec extends AnyFunSuite {
       "actors [i in 1..3 cyclic] R { send M to R[i+3] }" -> "R[1]",
       "actors [i in 1..1] R {} instance Head of R[1] { send M to Head }" -> "R[1]",
       "actors [i in 1..1] R {} instance Head of R[1] { send M to R[1] }" -> "R[1]",
+      "actors [i in 1..3] R {} instance Head of R[2] { send M to R[1..3] }" -> "R[2]",
       "actor B {} actors [i in 1..2] R { receive alts { M[j in 1..2] from B => { send N to R[j] } } }" -> "R[1]"
     )
     for (source, sender) <- cases do

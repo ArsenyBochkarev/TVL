@@ -210,7 +210,6 @@ object MacroExpansion {
         Mangling.message(name, index)
 
     private def range(slot: Index_slotContext, scope: Scope): Bounds = {
-      if scope.family.isEmpty then fail(slot.getStart, "index ranges are available only in a family body")
       if slot.index_expr().size() != 2 then fail(slot.getStart, "expected an inclusive index range lo..hi")
       evaluateBounds(slot.index_expr(0), slot.index_expr(1), scope.bindings)
     }
