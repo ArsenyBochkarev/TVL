@@ -4,37 +4,34 @@ module TarryTraversal
 // A and C also have a direct edge
 
 // After passing the token, a node accepts its next visit from any neighbor
+macro VisitFromA(ACT: next) {
+    send TOK to next
+    receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+}
+
 actor A {
     choose {
-        send TOK to Side[1]
-        receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+        VisitFromA(Side[1])
         choose {
-            send TOK to C
-            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+            VisitFromA(C)
             send TOK to Side[2]
         } or {
-            send TOK to Side[2]
-            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+            VisitFromA(Side[2])
             send TOK to C
         }
     } or {
-        send TOK to C
-        receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+        VisitFromA(C)
         choose [first in 1..2] {
-            send TOK to Side[first]
-            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+            VisitFromA(Side[first])
             send TOK to Side[3-first]
         }
     } or {
-        send TOK to Side[2]
-        receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+        VisitFromA(Side[2])
         choose {
-            send TOK to Side[1]
-            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+            VisitFromA(Side[1])
             send TOK to C
         } or {
-            send TOK to C
-            receive alts { TOK from Side[1] => TOK from C => TOK from Side[2] => { skip } }
+            VisitFromA(C)
             send TOK to Side[1]
         }
     }
@@ -57,44 +54,39 @@ actors [i in 1..2] Side {
     }
 }
 
+macro VisitFromC(ACT: next) {
+    send TOK to next
+    receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
+}
+
 actor C {
     receive alts {
         TOK from A => {
             choose [first in 1..2] {
-                send TOK to Side[first]
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
-                send TOK to Side[3-first]
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
+                VisitFromC(Side[first])
+                VisitFromC(Side[3-first])
                 send TOK to A
             }
         }
         TOK from Side[1] => {
             choose {
-                send TOK to A
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
-                send TOK to Side[2]
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
+                VisitFromC(A)
+                VisitFromC(Side[2])
                 send TOK to Side[1]
             } or {
-                send TOK to Side[2]
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
-                send TOK to A
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
+                VisitFromC(Side[2])
+                VisitFromC(A)
                 send TOK to Side[1]
             }
         }
         TOK from Side[2] => {
             choose {
-                send TOK to A
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
-                send TOK to Side[1]
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
+                VisitFromC(A)
+                VisitFromC(Side[1])
                 done: send TOK to Side[2]
             } or {
-                send TOK to Side[1]
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
-                send TOK to A
-                receive alts { TOK from A => TOK from Side[j in 1..2] => { skip } }
+                VisitFromC(Side[1])
+                VisitFromC(A)
                 send TOK to Side[2]
             }
         }

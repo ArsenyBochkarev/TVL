@@ -110,6 +110,29 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(error.getMessage.contains("line 2:13: message count exceeds 2147483647"), error.getMessage)
   }
 
+  test("procedural macros disappear before IR generation, preserving call labels and definition lines") {
+    val expanded = assertExpansion(
+      """module Calls
+        |import Other
+        |actor A { first: Ask(B, Ping) second: Ask(B, Pong) }
+        |macro Ask(ACT: peer, MSG: request) {
+        |    send request to peer
+        |    receive Ack from peer
+        |}
+        |actor B {}
+        |specs { ltl P: "F A.second"; }""".stripMargin,
+      """module Calls
+        |import Other
+        |actor A {
+        |    first: send Ping to B; receive Ack from B
+        |    second: send Pong to B; receive Ack from B
+        |}
+        |actor B {}
+        |specs { ltl P: "F A.second"; }""".stripMargin)
+    val items = expanded.module_def().actor_def(0).block().block_item().asScala
+    assert(items.map(_.statement().getStart.getLine).toList == List(5, 6, 5, 6))
+  }
+
   test("expand splices consecutive commands into a Core-TVL repeat and remains usable as a name") {
     assertExpansion(
       """module expand actor A {
@@ -706,18 +729,20 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     }
   }
 
-  test("a nested parallel is rejected before an empty receive range removes its branch") {
-    val error = intercept[FrontendException] {
-      compile("""module Nesting
-                |actors [i in 0..1] A {
-                |    parallel {
-                |        receive alts {
-                |            M[j in 1..0] from A[i] => { parallel { skip } and { skip } }
-                |            N from A[i] => { skip }
-                |        }
-                |    } and { skip }
-                |}""".stripMargin)
-    }
+  test("receive alts rejects a nested parallel only when its branch survives expansion") {
+    def model(branch: String) = compile(
+      s"""module Nesting
+         |actors [i in 0..1] A {
+         |    parallel {
+         |        receive alts {
+         |            $branch
+         |            N from A[i] => { skip }
+         |        }
+         |    } and { skip }
+         |}""".stripMargin)
+    def branch(range: String) = s"M[j in $range] from A[i] => { parallel { skip } and { skip } }"
+    assert(model(branch("1..0")) == model(""))
+    val error = intercept[FrontendException](model(branch("1..1")))
     assert(error.getMessage.contains("nested parallel"), error.getMessage)
   }
 

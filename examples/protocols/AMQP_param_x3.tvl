@@ -15,21 +15,26 @@ actors [i in 1..12] Client {
     }
 }
 
+// Thanks ends the current scan in Gateway
+macro Serve(IDX: p) {
+    receive alts {
+        PayReq from Client[p] => { send PayReq[p] to Broker }
+        Thanks from Client[p] => { break }
+        otherwise => {
+            receive alts {
+                PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
+                Thanks from Client[j in 1..12] => { break }
+            }
+        }
+    }
+}
+
 // Rotate priority until a client finishes, then restart at client 1
 actor Gateway {
     repeat 12 {
         repeat {
             expand [p in 1..12] {
-                receive alts {
-                    PayReq from Client[p] => { send PayReq[p] to Broker }
-                    Thanks from Client[p] => { break }
-                    otherwise => {
-                        receive alts {
-                            PayReq from Client[j in 1..12] => { send PayReq[j] to Broker }
-                            Thanks from Client[j in 1..12] => { break }
-                        }
-                    }
-                }
+                Serve(p)
             }
         }
     }

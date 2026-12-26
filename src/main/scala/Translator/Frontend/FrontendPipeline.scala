@@ -5,6 +5,20 @@ import Grammar.*
 
 class FrontendException(message: String) extends RuntimeException(message)
 
+private[Frontend] object FrontendException {
+  // Carry the call site through reparsing for errors detected after expansion
+  final class InlinedToken(source: Token, val context: String) extends CommonToken(source)
+
+  def position(token: Token): String = s"line ${token.getLine}:${token.getCharPositionInLine + 1}"
+
+  def fail(token: Token, message: String): Nothing = {
+    val context = token match
+      case t: InlinedToken => t.context
+      case _ => ""
+    throw new FrontendException(s"${position(token)}: $message$context")
+  }
+}
+
 object FrontendPipeline {
   private val errors = new BaseErrorListener {
     override def syntaxError(recognizer: Recognizer[?, ?], offendingSymbol: Any,

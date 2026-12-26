@@ -264,8 +264,7 @@ class ASTVisitor(val debug: Boolean = false) {
     // BREAK
     else if (ctx.break_stmt() != null) {
       if breakStack.isEmpty then
-        val token = ctx.getStart
-        throw new FrontendException(s"line ${token.getLine}:${token.getCharPositionInLine + 1}: " +
+        FrontendException.fail(ctx.getStart,
           s"break requires an enclosing repeat or parallel (in actor ${Mangling.display(actor)})")
       actorProcedures(actor)(currentPc) = IRJump(currentPc, ctx.getStart.getLine, scheduler, breakStack.top)
       nextId()
@@ -280,6 +279,8 @@ class ASTVisitor(val debug: Boolean = false) {
 
     // PARALLEL
     else if (ctx.parallel_stmt() != null) {
+      if scheduler._1 != -1 then
+        FrontendException.fail(ctx.getStart, s"nested parallel blocks are forbidden (in actor ${Mangling.display(actor)})")
       val branches = ctx.parallel_stmt().block().asScala
       val branchStarts = branches.map(_ => nextId()).toList
       val joinPc = nextId()

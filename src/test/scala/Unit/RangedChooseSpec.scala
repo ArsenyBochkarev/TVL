@@ -162,6 +162,14 @@ class RangedChooseSpec extends AnyFunSuite {
     }
   }
 
+  test("choose rejects a nested parallel only when its alternative survives expansion") {
+    def model(groups: String) = compile(s"module Nesting actor A { parallel { choose $groups } and { skip } }")
+    def groups(range: String) = s"[i in $range] { parallel { skip } and { skip } } or { skip } or { skip }"
+    assert(model(groups("2..1")) == model("{ skip } or { skip }"))
+    val error = intercept[FrontendException](model(groups("1..1")))
+    assert(error.getMessage.contains("nested parallel"), error.getMessage)
+  }
+
   test("choice indices are local, bounds are nonnegative and structural checks cover nested and empty groups") {
     val cases = List(
       "choose [i in -1..1] { skip }" -> "requires nonnegative bounds",
@@ -177,8 +185,7 @@ class RangedChooseSpec extends AnyFunSuite {
       "receive alts { M[i in 1..2] from A[n] => { choose [i in 1..2] { skip } } }" -> "index 'i' is already bound",
       "choose [i in 1..2] { here: skip; here: skip }" -> "ambiguous label A[1].here[1]",
       "choose [i in 1..2] { break }" -> "break requires an enclosing repeat or parallel",
-      "choose [i in 1..2] { send T to A[i] }" -> "cannot send a message to itself",
-      "parallel { choose [i in 2..1] { parallel {} and {} } or {} or {} } and {}" -> "nested parallel")
+      "choose [i in 1..2] { send T to A[i] }" -> "cannot send a message to itself")
     for ((body, reason) <- cases) {
       val error = intercept[FrontendException](compile(s"module Bad actors [n in 1..1] A { $body }"))
       assert(error.getMessage.contains(reason), error.getMessage)

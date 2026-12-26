@@ -5,13 +5,19 @@ grammar TVL;
 }
 
 program: module_def EOF;
-module_def: MODULE module_name (import_def)* (actor_def)* (spec_def)*;
+module_def: MODULE module_name import_def* (actor_def | macro_def)* spec_def*;
 module_name: name;
 
 // 'import <module>'
 // 'import <module>.<actor>'
 import_def: IMPORT import_path;
 import_path: name ('.' name)?;
+
+macro_def: MACRO name '(' (macro_param (',' macro_param)*)? ')' block;
+macro_param: kind=(ACT | MSG | IDX) ':' name;
+macro_call: name '(' (macro_arg (',' macro_arg)*)? ')';
+// The formal parameter determines whether a plain name is an actor, a message or an index
+macro_arg: name ('[' subscript=index_expr ']')? | value=index_expr;
 
 // actor <actor name> { ... }
 // actor <actor name> interacts with <actor name>, <actor name>,... { ... }
@@ -21,7 +27,7 @@ actor_def: (ACTOR | ACTORS family_range) actor_name (INTERACTS WITH actor_list)?
 family_range: '[' name IN index_expr '..' index_expr CYCLIC? ']';
 
 // The new contextual keywords can still be used as names
-name: IDENTIFIER | ACTORS | CYCLIC | IN | INSTANCE | OF | EXPAND;
+name: IDENTIFIER | ACTORS | CYCLIC | IN | INSTANCE | OF | EXPAND | MACRO | ACT | MSG | IDX;
 actor_name: name ('[' index_slot ']')?;
 actor_list: actor_name (',' actor_name)*;
 
@@ -37,7 +43,8 @@ block: '{' block_item* '}';
 block_item: label_def* statement SEMI?;
 label_def: name ':';
 statement:
-      send_stmt
+      macro_call
+    | send_stmt
     | receive_stmt
     | receive_alts_stmt
     | choose_stmt
@@ -83,6 +90,10 @@ parallel_stmt: PARALLEL block (AND block)+;
 
 MODULE: 'module';
 IMPORT: 'import';
+MACRO: 'macro';
+ACT: 'ACT';
+MSG: 'MSG';
+IDX: 'IDX';
 ACTOR: 'actor';
 ACTORS: 'actors';
 CYCLIC: 'cyclic';

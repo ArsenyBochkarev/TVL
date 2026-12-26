@@ -2,13 +2,14 @@ package Translator.Frontend
 
 import Grammar.TVLParser
 import Grammar.TVLParser.*
+import Translator.Frontend.FrontendException.{InlinedToken, fail, position}
 import org.antlr.v4.runtime.*
-import org.antlr.v4.runtime.tree.{ParseTree, TerminalNode, Trees}
+import org.antlr.v4.runtime.tree.{ParseTree, TerminalNode}
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 
-/** Expands actor families, index ranges, counted sends and receives, and shared receive branches into ordinary TVL before IR generation
+/** Expands TVL macros and actor families into Core-TVL before IR generation
   *
   * 1. Read the original parse tree, register specializations and select the common or specialized body for each member
   * 2. Emit ordinary TVL tokens for the selected bodies and specifications, copying source positions
@@ -16,21 +17,22 @@ import scala.jdk.CollectionConverters.*
   * 3. Pass the token stream directly to the ANTLR parser to build the new parse tree that ASTVisitor uses to generate IR
   */
 object MacroExpansion {
-  // Nested expand and ranged choose statements share a module-wide limit
+  // Count calls and block copies across the entire module, including nested ranges
   private val MaxBlockCopies = 100_000
 
   def expand(tree: ProgramContext, tokens: CommonTokenStream): ProgramContext =
     new Expansion(tree, tokens).run()
 
-  private def fail(token: Token, message: String): Nothing =
-    throw new FrontendException(s"line ${token.getLine}:${token.getCharPositionInLine + 1}: $message")
+  private[Frontend] def ranged(slot: Index_slotContext): Boolean =
+    slot != null && (slot.binder != null || slot.index_expr().size() == 2)
+
+  private def indexValue(name: NameContext, bindings: Map[String, BigInt]): BigInt =
+    bindings.getOrElse(name.getText, fail(name.getStart, s"unbound index '${name.getText}'"))
 
   def evaluate(expr: Index_exprContext, bindings: Map[String, BigInt] = Map.empty): BigInt = {
     def unary(u: Index_unaryContext): BigInt =
       if u.NUMBER() != null then BigInt(u.NUMBER().getText)
-      else if u.name() != null then
-        val id = u.name().getText
-        bindings.getOrElse(id, fail(u.getStart, s"unbound index '$id'"))
+      else if u.name() != null then indexValue(u.name(), bindings)
       else if u.index_expr() != null then evaluate(u.index_expr(), bindings)
       else if u.getStart.getText == "-" then -unary(u.index_unary())
       else unary(u.index_unary())
@@ -70,13 +72,24 @@ object MacroExpansion {
   }
 
   private case class Family(name: String, binder: String, bounds: Bounds, cyclic: Boolean)
+  private case class CallSite(call: Macro_callContext, callerIndices: Map[String, BigInt]) {
+    def describe(locals: Map[String, BigInt] = Map.empty): String = {
+      def indices(values: Map[String, BigInt], prefix: String): String =
+        values.toList.sortBy(_._1).map { (name, value) => s", $prefix$name=$value" }.mkString
+      s" (macro '${call.name().getText}' called at ${position(call.getStart)}" +
+        indices(callerIndices, "caller ") + indices(locals, "local ") + ")"
+    }
+  }
+
   private case class Scope(actor: String = "", family: Option[Family] = None,
-                           bindings: Map[String, BigInt] = Map.empty, labelPath: List[BigInt] = Nil) {
+                           bindings: Map[String, BigInt] = Map.empty, labelPath: List[BigInt] = Nil,
+                           references: Map[String, String] = Map.empty, call: Option[CallSite] = None) {
     def atCopy(position: Int): Scope = copy(labelPath = labelPath :+ BigInt(position))
   }
   private case class Binding(name: String, bounds: Bounds)
 
   private class Expansion(tree: ProgramContext, tokens: CommonTokenStream) {
+    private val validation = new MacroValidation(tree.module_def())
     private val declarations = tree.module_def().actor_def().asScala.toList
     private val declared = mutable.Set.empty[String]
     private val families = mutable.Map.empty[String, Family]
@@ -107,7 +120,7 @@ object MacroExpansion {
         val alias = d.alias.getText
         reserve(alias, d.alias.getStart)
         val ref = d.actor_name()
-        val f = family(ref)
+        val f = family(ref.name())
         val slot = ref.index_slot()
         if slot == null then fail(ref.getStart, "specialization requires one concrete family index")
         val index = scalar(slot, Scope())
@@ -162,21 +175,18 @@ object MacroExpansion {
           visit(decl.actor_list(), scope)
         // The family index is in scope only in the common body
         val bodyScope = if selected eq decl then scope else Scope(actor = scope.actor)
-        indexedLabels(scope.actor) = validateBlockAndCollectIndexedLabels(selected.block(), bodyScope.bindings.keySet)
+        indexedLabels(scope.actor) = validation.checkActor(selected.block(), bodyScope.bindings.keySet)
         visit(selected.block(), bodyScope)
       catch case e: FrontendException =>
         throw new FrontendException(s"${e.getMessage} (in actor ${Mangling.display(scope.actor)})")
     }
 
-    private def family(ref: Actor_nameContext): Family = {
-      val name = ref.name().getText
+    private def family(ref: NameContext): Family = {
+      val name = ref.getText
       families.getOrElse(name, fail(ref.getStart, s"unknown actor family '$name'"))
     }
     private def checkIndex(f: Family, i: BigInt, origin: Token): Unit =
       if !f.bounds.contains(i) then fail(origin, s"${f.name}[$i] outside family bounds ${f.bounds}")
-
-    private def ranged(slot: Index_slotContext): Boolean =
-      slot != null && (slot.binder != null || slot.index_expr().size() == 2)
 
     private def scalar(slot: Index_slotContext, scope: Scope): BigInt = {
       if ranged(slot) then fail(slot.getStart, "expected a single integer index in this position")
@@ -188,28 +198,30 @@ object MacroExpansion {
       aliases.getOrElse(name, Mangling.literal(name))
     }
 
-    private def actorName(ref: Actor_nameContext, scope: Scope): String = {
-      val slot = ref.index_slot()
-      if slot == null then bareActor(ref.name().getText, ref.getStart)
-      else
-        val f = family(ref)
-        val raw = scalar(slot, scope)
+    private def actorName(ref: Actor_nameContext, scope: Scope): String =
+      actorName(ref.name(), Option(ref.index_slot()).map(scalar(_, scope)), scope)
+
+    private def actorName(name: NameContext, index: Option[BigInt], scope: Scope): String = index match {
+      case None => scope.references.getOrElse(name.getText, bareActor(name.getText, name.getStart))
+      case Some(raw) =>
+        val f = family(name)
         val i = if f.cyclic && scope.family.contains(f) then
           f.bounds.lo + (raw - f.bounds.lo).mod(f.bounds.hi - f.bounds.lo + 1)
         else
-          checkIndex(f, raw, ref.getStart)
+          checkIndex(f, raw, name.getStart)
           raw
         Mangling.actor(f.name, i)
     }
 
     private def message(ref: Msg_nameContext, scope: Scope): String =
-      val name = ref.name().getText
-      val slot = ref.index_slot()
-      if slot == null then Mangling.literal(name)
-      else
-        val index = scalar(slot, scope)
-        if index < 0 then fail(slot.getStart, s"message $name[$index] requires a nonnegative index")
-        Mangling.message(name, index)
+      message(ref.name(), Option(ref.index_slot()).map(scalar(_, scope)), scope)
+
+    private def message(name: NameContext, index: Option[BigInt], scope: Scope): String = index match {
+      case None => scope.references.getOrElse(name.getText, Mangling.literal(name.getText))
+      case Some(i) =>
+        if i < 0 then fail(name.getStart, s"message ${name.getText}[$i] requires a nonnegative index")
+        Mangling.message(name.getText, i)
+    }
 
     private def range(slot: Index_slotContext, scope: Scope): Bounds = {
       if slot.index_expr().size() != 2 then fail(slot.getStart, "expected an inclusive index range lo..hi")
@@ -224,42 +236,6 @@ object MacroExpansion {
     private def children(node: ParseTree): Iterator[ParseTree] =
       (0 until node.getChildCount).iterator.map(node.getChild)
 
-    // Check source-level restrictions even in branches whose ranges produce no copies
-    private def validateBlockAndCollectIndexedLabels(block: BlockContext, familyIndices: Set[String]): Set[String] = {
-      val names = Set.newBuilder[String]
-      def bind(active: Set[String], binder: NameContext): Set[String] = {
-        val name = binder.getText
-        if active.contains(name) then fail(binder.getStart, s"index '$name' is already bound in this scope")
-        active + name
-      }
-      def scan(node: ParseTree, active: Set[String], copied: Boolean): Unit = node match {
-        case p: Parallel_stmtContext if Trees.getAncestors(p).asScala.exists(_.isInstanceOf[Parallel_stmtContext]) =>
-          fail(p.getStart, "nested parallel blocks are forbidden")
-        case branch: Choose_caseContext if branch.index_range() != null =>
-          scan(branch.block(), bind(active, branch.index_range().name()), copied = true)
-        case e: Expand_stmtContext =>
-          scan(e.block(), bind(active, e.index_range().name()), copied = true)
-        case branch: Receive_caseContext =>
-          val headers = branch.receive_header().asScala
-          // A binder in the shared block must avoid the names reserved by any of its headers
-          val nested = headers.iterator.flatMap { header =>
-            val slots = List(header.msg_name().index_slot(), header.actor_name().index_slot())
-            slots.filter(ranged).foldLeft(active) { (bound, slot) =>
-              if slot.binder == null then fail(slot.getStart, "a receive range requires a local index binder")
-              bind(bound, slot.binder)
-            }
-          }.toSet
-          scan(branch.block(), nested, copied || headers.size > 1 || nested != active)
-        case label: Label_defContext =>
-          val name = label.getStart.getText
-          if name == "ACTOR_END" then fail(label.getStart, "ACTOR_END is reserved for actor termination")
-          if copied then names += name
-        case _ => children(node).foreach(scan(_, active, copied))
-      }
-      scan(block, familyIndices, copied = false)
-      names.result()
-    }
-
     private def visit(node: ParseTree, scope: Scope): Unit = node match {
       case item: Block_itemContext =>
         item.label_def().asScala.foreach(emitLabel(_, scope))
@@ -268,6 +244,7 @@ object MacroExpansion {
         if output.size() == start && item.label_def(0) != null then
           val label = item.label_def(0)
           fail(label.getStart, s"label '${label.name().getText}' has no statement after expansion")
+      case call: Macro_callContext => emitCall(call, scope)
       case s: Send_stmtContext => emitTransfers(s.getStart, s.NUMBER(), s.msg_name(), s.TO(), s.actor_name(), scope)
       case r: Receive_stmtContext => emitTransfers(r.getStart, r.NUMBER(), r.msg_name(), r.FROM(), r.actor_name(), scope)
       case alts: Receive_alts_stmtContext => emitAlts(alts, scope)
@@ -282,7 +259,12 @@ object MacroExpansion {
         emitAs(expr.getStart, TVLParser.NUMBER, count.toString)
         visit(r.block(), scope)
       case ref: Actor_nameContext => emitName(ref.getStart, actorName(ref, scope))
-      case term: TerminalNode => emit(term.getSymbol)
+      case term: TerminalNode =>
+        val token = term.getSymbol
+        scope.call match
+          case Some(site) if token.getType == TVLParser.BREAK || token.getType == TVLParser.PARALLEL =>
+            output.add(new InlinedToken(token, site.describe(scope.bindings)))
+          case _ => emit(token)
       case _ => children(node).foreach(visit(_, scope))
     }
 
@@ -296,6 +278,32 @@ object MacroExpansion {
       emit(label.getStop)
     }
 
+    private def emitCall(call: Macro_callContext, caller: Scope): Unit = {
+      val definition = validation.definition(call)
+      val site = CallSite(call, caller.bindings)
+      countCopies(call.getStart, s"macro '${call.name().getText}'", 1)
+      // Resolve every argument in the original caller before entering the fresh index scope
+      val indices = Map.newBuilder[String, BigInt]
+      val references = Map.newBuilder[String, String]
+      try
+        definition.macro_param().asScala.zip(call.macro_arg().asScala).foreach { (param, arg) =>
+          val id = param.name().getText
+          val subscript = Option(arg.subscript).map(evaluate(_, caller.bindings))
+          param.kind.getType match
+            case TVLParser.IDX =>
+              val value = if arg.value != null then evaluate(arg.value, caller.bindings) else indexValue(arg.name(), caller.bindings)
+              indices += id -> value
+            case TVLParser.ACT =>
+              if !declared.contains(arg.name().getText) then fail(arg.getStart, s"unknown actor '${arg.name().getText}'")
+              references += id -> actorName(arg.name(), subscript, caller)
+            case TVLParser.MSG => references += id -> message(arg.name(), subscript, caller)
+        }
+        val scope = caller.copy(bindings = indices.result(), references = references.result(), call = Some(site))
+        definition.block().block_item().asScala.foreach(visit(_, scope))
+      catch case e: FrontendException =>
+        throw new FrontendException(e.getMessage + site.describe(indices.result()))
+    }
+
     private def emitTransfers(keyword: Token, count: TerminalNode, msg: Msg_nameContext, direction: TerminalNode,
                               peer: Actor_nameContext, scope: Scope): Unit = {
       val msgName = message(msg, scope)
@@ -305,7 +313,7 @@ object MacroExpansion {
         if sending && ranged(slot) then
           if slot.binder != null then fail(slot.getStart, "a send destination range has no index binder")
           val bounds = range(slot, scope)
-          val f = family(peer)
+          val f = family(peer.name())
           checkRange(f, bounds, peer.getStart)
           bounds.values.map(i => Mangling.actor(f.name, i))
         else Iterator.single(actorName(peer, scope))
@@ -326,11 +334,15 @@ object MacroExpansion {
       }
     }
 
+    private def countCopies(origin: Token, kind: String, count: BigInt, detail: => String = ""): Unit = {
+      blockCopies += count
+      if blockCopies > MaxBlockCopies then
+        fail(origin, s"$kind exceeds the limit of $MaxBlockCopies copies per module$detail")
+    }
+
     private def blockBinding(r: Index_rangeContext, scope: Scope, kind: String): Binding = {
       val bounds = evaluateBounds(r.index_expr(0), r.index_expr(1), scope.bindings)
-      blockCopies += bounds.size
-      if blockCopies > MaxBlockCopies then
-        fail(r.getStart, s"$kind exceeds the limit of $MaxBlockCopies copies per module (range $bounds adds ${bounds.size})")
+      countCopies(r.getStart, kind, bounds.size, s" (range $bounds adds ${bounds.size})")
       Binding(r.name().getText, bounds)
     }
 
@@ -395,7 +407,7 @@ object MacroExpansion {
       val src = header.actor_name()
       val msgBinding = branchBinding(msg.index_slot(), outer)
       val srcBinding = branchBinding(src.index_slot(), outer)
-      srcBinding.foreach(b => checkRange(family(src), b.bounds, src.getStart))
+      srcBinding.foreach(b => checkRange(family(src.name()), b.bounds, src.getStart))
       val bindings = msgBinding.toList ++ srcBinding.toList
 
       def enumerate(rest: List[Binding], scope: Scope): Unit = rest match {

@@ -114,7 +114,14 @@ class ExpandSpec extends AnyFunSuite {
     assert(poll(s"expand [i in 1..2] { ${fork("i")} }") == poll(s"${fork("1")} ${fork("2")}"))
   }
 
-  test("expand rejects invalid bounds, index capture, unscoped break and nested parallel") {
+  test("expand rejects a nested parallel only when the range produces a copy") {
+    def model(range: String) = poll(s"parallel { expand [i in $range] { parallel { skip } and { skip } } } and { skip }")
+    assert(model("2..1") == poll("parallel { skip } and { skip }"))
+    val error = intercept[FrontendException](model("1..1"))
+    assert(error.getMessage.contains("nested parallel"), error.getMessage)
+  }
+
+  test("expand rejects invalid bounds, index capture and unscoped break") {
     val cases = List(
       "expand [i in -1..1] { skip }" -> "requires nonnegative bounds",
       "expand [i in 2..0-1] { skip }" -> "requires nonnegative bounds",
@@ -125,8 +132,7 @@ class ExpandSpec extends AnyFunSuite {
       "expand [i in 2..1] { expand [i in 1..2] { skip } }" -> "index 'i' is already bound",
       "choose [i in 1..2] { expand [i in 0..1] { skip } }" -> "index 'i' is already bound",
       "expand [i in 1..2] { receive alts { M[i in 0..1] from A[n] => {} } }" -> "index 'i' is already bound",
-      "expand [i in 0..0] { break }" -> "break requires an enclosing repeat or parallel",
-      "parallel { expand [i in 2..1] { parallel {} and {} } } and {}" -> "nested parallel")
+      "expand [i in 0..0] { break }" -> "break requires an enclosing repeat or parallel")
     for ((body, reason) <- cases) {
       val error = intercept[FrontendException](compile(s"module Bad actors [n in 1..1] A { $body }"))
       assert(error.getMessage.contains(reason), error.getMessage)
