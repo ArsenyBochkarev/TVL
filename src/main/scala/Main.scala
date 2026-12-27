@@ -91,7 +91,8 @@ def parse(input: String, output: String, target: String, dumpIrPath: String, deb
   translator.setChannelSizeLimit(channelSizeLimit)
   translator.setFairness(fairness)
 
-  val code = translator.translate(res.ir)
+  val code = try translator.translate(res.ir)
+  catch case e: IllegalArgumentException => die(s"$input: ${e.getMessage}", 1)
   val writer = new PrintWriter(new File(output))
   try {
     writer.println(code)
@@ -208,11 +209,12 @@ def runCmd(cmd: Seq[String]): (Int, String) =
 
 /** verifier.py outcome: 'violated' | 'clean' | 'error' (a tooling failure is
   * never a successful check). */
-def verifierStatus(output: String, traceJson: Path): String =
-  if Files.exists(traceJson) then "violated"
-  else if output.trim.isEmpty then "error"
+def verifierStatus(exitCode: Int, output: String, traceJson: Path): String =
+  if exitCode != 0 || output.contains("RESULT: ERROR") then "error"
+  else if Files.exists(traceJson) then "violated"
   else if output.contains("VERIFICATION FAILED") || output.contains("RESULT: FAILED") then "error"
-  else "clean"
+  else if output.contains("VERIFICATION SUCCESSFUL") || output.contains("RESULT: SUCCESS") then "clean"
+  else "error"
 
 val ValidateLine: Regex = """^validate: (\S+)(?: step=(\S+) actor=(\S+) node=(\S+))?\s*$""".r
 
@@ -337,14 +339,14 @@ def cegar(args: Seq[String]): Unit =
     println(s"\n[cegar] iteration $it: verifying the concrete model")
     val traceJson = itdir.resolve("trace.json")
     Files.deleteIfExists(traceJson)
-    val (_, vout) = runCmd(Seq(
+    val (vcode, vout) = runCmd(Seq(
       "python3", "verifier.py", opts.target, concreteModel.toString,
       sourceFile.toString, workdir.resolve("concrete.map.json").toString,
       opts.traceSize.toString,
       "--trace-json", traceJson.toString, "--channel-size", opts.channelSize.toString,
       "--fairness", opts.fairness))
     println(vout)
-    verifierStatus(vout, traceJson) match
+    verifierStatus(vcode, vout, traceJson) match
       case "error" =>
         println("[cegar] ERROR: the verifier failed without a verdict (see output above)")
         iterationEntry(it, "verdict" -> Json.JStr("error")); report("ERROR"); sys.exit(2)
@@ -387,14 +389,14 @@ def cegar(args: Seq[String]): Unit =
     println(s"\n[cegar] iteration $it: ${applied.length} abstraction(s) applied, verifying")
     val traceJson = itdir.resolve("trace.json")
     Files.deleteIfExists(traceJson)
-    val (_, vout) = runCmd(Seq(
+    val (vcode, vout) = runCmd(Seq(
       "python3", "verifier.py", opts.target, abstractModel.toString,
       sourceFile.toString, workdir.resolve("concrete.map.json").toString,
       opts.traceSize.toString,
       "--trace-json", traceJson.toString, "--channel-size", opts.channelSize.toString,
       "--fairness", opts.fairness))
     println(vout)
-    verifierStatus(vout, traceJson) match
+    verifierStatus(vcode, vout, traceJson) match
       case "error" =>
         println("[cegar] ERROR: the verifier failed without a verdict (see output above)")
         iterationEntry(it, "verdict" -> Json.JStr("error")); report("ERROR"); sys.exit(2)

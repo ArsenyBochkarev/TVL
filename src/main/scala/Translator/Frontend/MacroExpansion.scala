@@ -412,9 +412,7 @@ object MacroExpansion {
 
       def enumerate(rest: List[Binding], scope: Scope): Unit = rest match {
         case b :: tail =>
-          b.bounds.values.foreach { index =>
-            enumerate(tail, scope.copy(bindings = scope.bindings.updated(b.name, index)))
-          }
+          foreachCopy(b, scope, "receive alts") { (branch, _) => enumerate(tail, branch) }
         case Nil =>
           val token = msgBinding.map(b => Mangling.message(msg.name().getText, scope.bindings(b.name)))
             .getOrElse(message(msg, scope))

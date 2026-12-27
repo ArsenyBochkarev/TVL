@@ -96,7 +96,11 @@ private[Frontend] final class MacroValidation(module: Module_defContext) {
         val name = label.getStart.getText
         if definition.isDefined then fail(label.getStart, "labels are forbidden in macro bodies")
         if name == "ACTOR_END" then fail(label.getStart, "ACTOR_END is reserved for actor termination")
-        if copied then labels += name
+        if copied then
+          if TemplateLabels.isReserved(name) then
+            fail(label.getStart, s"ambiguous reserved label '$name' in a copied block. " +
+              "Use an ordinary label and specify the property explicitly.")
+          labels += name
       case ref: Actor_nameContext =>
         checkParameter(ref.name(), "ACT", ref.index_slot())
         Option(ref.index_slot()).foreach(scan(_, active, copied))

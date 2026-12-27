@@ -22,7 +22,9 @@ class SelfSendSpec extends AnyFunSuite {
     )
     for (source, sender) <- cases do
       val error = intercept[FrontendException](compile(source))
-      assert(error.getMessage.contains(s"cannot send a message to itself (in actor $sender)"), source)
+      assert(error.getMessage.contains("cannot send a message to itself"), source)
+      assert(error.getMessage.contains(s"(in actor $sender)"), source)
+      if source.contains("receive alts") then assert(error.getMessage.contains("receive alts j=1"), source)
   }
 
   test("zero-count sends and empty ranges produce only skips even within the same family") {

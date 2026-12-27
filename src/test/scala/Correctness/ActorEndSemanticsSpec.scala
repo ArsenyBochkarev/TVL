@@ -4,6 +4,22 @@ import org.scalatest.funsuite.AnyFunSuite
 
 class ActorEndSemanticsSpec extends AnyFunSuite {
   for (backend <- List("spin", "tla")) {
+    for ((label, body) <- List(
+      "ready" -> "ready: receive Ack from B",
+      "ready[1]" -> "expand [i in 1..2] { ready: Wait(B, Ack[i]) }")) {
+      for ((property, holds) <- List(s"A.$label -> F A.ACTOR_END" -> false, s"G A.$label" -> true)) {
+        test(s"$backend observes the first blocked receive at depth zero in $property") {
+          val model =
+            s"""module Initial
+               |macro Wait(ACT: a, MSG: m) { receive m from a }
+               |actor A { $body }
+               |actor B {}
+               |specs { ltl AtStart: "$property"; }""".stripMargin
+          ModelChecker.check(backend, "Initial", model, capacity = 1, holds = holds)
+        }
+      }
+    }
+
     test(s"$backend publishes empty and conditional actor endings at their source positions") {
       val model =
         """module FinalSend

@@ -1,4 +1,5 @@
 import shutil
+import shlex
 import sys
 import subprocess
 import re
@@ -385,6 +386,28 @@ def collect_spin_steps(trace_stdout, pml_labels, parallel_lines=None):
         last_by_actor[steps[i]['actor']] = steps[i]['node']
     return steps, loop_start
 
+def spin_error(stage, result):
+    print(f"RESULT: ERROR ({stage}, exit code {result.returncode})")
+    for stream in (result.stdout, result.stderr):
+        if stream:
+            print(display_names(stream.rstrip()))
+    return 2
+
+def pan_verdict(result):
+    report = result.stdout + "\n" + result.stderr
+    errors = re.search(r"\berrors:\s*(\d+)\b", report)
+    if result.returncode != 0 or not errors:
+        return "error"
+    if errors[1] == "0":
+        if "max search depth too small" in report:
+            return "retry"
+        return "error" if "Search not completed" in report else "clean"
+
+    # pan can write a trail and exit 0 even on a VECTORSZ failure
+    violation = re.search(r"^pan:\s*\d+:\s*(?:assertion violated|acceptance cycle|"
+                          r"end state in claim reached|accept stutter)\b", report, re.MULTILINE)
+    return "violated" if violation else "error"
+
 def parse_spin_output(target_file, source_map, source_code):
     # This will parse source file to extract labels position (trail output doesn't contain labels)
     try:
@@ -392,21 +415,22 @@ def parse_spin_output(target_file, source_map, source_code):
             content = f.read()
         ltl_names = re.findall(r"ltl\s+([a-zA-Z0-9_]+)", content)
     except Exception as e:
-        print(f"Error reading model file: {e}")
-        return
+        print(f"RESULT: ERROR reading model file: {e}")
+        return 2
 
     if not ltl_names:
         print("No LTL formulas found")
-        return
+        return 0
 
     pml_labels = extract_labels_from_pml(target_file)
     parallel_lines = spin_parallel_lines(target_file)
 
     fairness_define = ""
     if FAIRNESS == "weak":
-        # SPIN supports 4 * NFAIR - 2 processes, including init and the LTL claim
-        actors = len(re.findall(r"^\s*run\s+\w+\s*\(", content, re.MULTILINE))
-        processes = actors + 2
+        # SPIN supports 4 * NFAIR - 2 processes, including the selected LTL claim
+        # Older generated models start actors via init and run
+        starts = r"^\s*(?:active\s+proctype\b|init\s*\{|run\s+\w+\s*\()"
+        processes = 1 + len(re.findall(starts, content, re.MULTILINE))
         fairness_define = f" -DNFAIR={max(2, (processes + 5) // 4)}"
 
     base_name = os.path.basename(target_file)
@@ -421,49 +445,50 @@ def parse_spin_output(target_file, source_map, source_code):
         if os.path.exists(stale):
             os.remove(stale)
 
+    # One checker contains all claims, selected by pan -N
+    model = shlex.quote(os.fspath(target_file))
+    gen_result = run_cmd(f"{SPIN_CMD} -a {model}")
+    # SPIN can report a misplaced label and still write pan.c with exit code 0
+    diagnostic = re.search(r"^\s*(?:spin: .*\b)?error:", gen_result.stdout + "\n" + gen_result.stderr,
+                           re.IGNORECASE | re.MULTILINE)
+    if gen_result.returncode != 0 or diagnostic or not os.path.isfile("pan.c"):
+        return spin_error("spin -a", gen_result)
+    build_result = run_cmd(f"gcc -O2{fairness_define} pan.c -o pan.out")
+    if build_result.returncode != 0 or not os.path.isfile("pan.out"):
+        return spin_error("gcc", build_result)
+
     for prop in ltl_names:
         display_prop = display_names(prop) if prop else "model"
         header = f" CHECKING PROPERTY: {display_prop} " if prop else " CHECKING DEFAULT PROPERTIES "
         print(f"\n{'='*20}{header}{'='*20}")
 
-        gen_cmd = f"{SPIN_CMD} -a {target_file}"
-        gen_result = run_cmd(gen_cmd)
-        build_result = run_cmd(f"gcc -O2{fairness_define} pan.c -o pan.out")
-        if gen_result.returncode != 0 or build_result.returncode != 0:
-            # A failed generation/build must not be mistaken for a verdict:
-            # no "errors: 0" below => FAILED without a trail => the caller
-            # reports an error, not a successful check.
-            print(f"RESULT: FAILED for {display_prop}")
-            print(f"pan generation/build failed (is gcc on PATH?):\n{display_names(gen_result.stderr + build_result.stderr)}")
-            continue
         # -f: accept only weakly fair execution sequences (pan flag); "none"
         # checks all paths, "strong" never reaches here (rejected in __main__)
         fair_flag = " -f" if FAIRNESS == "weak" else ""
         depth = 10000
         while True:
             pan_result = run_cmd(f"./pan.out -a{fair_flag} -m{depth} -N {prop}")
-            report = pan_result.stdout + pan_result.stderr
-            no_errors = (pan_result.returncode == 0 and "errors: 0" in report
-                         and "Search not completed" not in report)
-            if not no_errors or "max search depth too small" not in report:
+            verdict = pan_verdict(pan_result)
+            if verdict != "retry":
                 break
             depth *= 2
 
-        if no_errors:
+        if verdict == "clean":
             print(f"RESULT: SUCCESS for {display_prop}")
+        elif verdict == "error" or not os.path.isfile(local_trail):
+            return spin_error(f"pan for {display_prop}", pan_result)
         else:
-            print(f"RESULT: FAILED for {display_prop}")
-            print("-" * 50)
-
-            if not os.path.exists(local_trail):
-                print(display_names(report))
-                continue
             if os.path.abspath(local_trail) != os.path.abspath(target_trail):
                 shutil.copy2(local_trail, target_trail)
 
-            trace_cmd = f"{SPIN_CMD} -t -p {target_file}"
+            trace_cmd = f"{SPIN_CMD} -t -p {model}"
             trace_result = run_cmd(trace_cmd)
+            os.remove(local_trail)
+            if trace_result.returncode != 0 or not re.search(r"trail ends after \d+ steps", trace_result.stdout):
+                return spin_error(f"spin -t for {display_prop}", trace_result)
 
+            print(f"RESULT: FAILED for {display_prop}")
+            print("-" * 50)
             steps, loop_start = collect_spin_steps(trace_result.stdout, pml_labels, parallel_lines)
 
             step_count = 1
@@ -487,10 +512,7 @@ def parse_spin_output(target_file, source_map, source_code):
                                  steps, loop_start, CHANNEL_SIZE)
                 trace_written = True
 
-            # Trails file named the same for different properties, so cleaning them once finished with current property
-            trail_file = f"{os.path.basename(target_file)}.trail"
-            if os.path.exists(trail_file):
-                os.remove(trail_file)
+    return 0
 
 
 def parse_curtis_output(model_file, channel_size, max_steps):
@@ -587,6 +609,6 @@ if __name__ == "__main__":
         if FAIRNESS == "strong":
             print("Error: SPIN does not support strong fairness (use weak or none)")
             sys.exit(1)
-        parse_spin_output(model_file, source_map, source_code)
+        sys.exit(parse_spin_output(model_file, source_map, source_code))
     elif target == "curtis":
         parse_curtis_output(model_file, CHANNEL_SIZE, MAX_TRACE_STEPS)

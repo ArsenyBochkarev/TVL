@@ -622,17 +622,66 @@ class UnitMacroExpansionSpec extends AnyFunSuite {
     assert(result.userSpecs.exists(s => s.logic == "ctl" && s.name == "P" && s.formula == expected))
   }
 
-  test("recovery templates use the concrete labels of copied branches") {
-    val result = compile(
+  test("a reserved label in a ranged receive is rejected at its declaration") {
+    val source =
       """module Recovery
         |actors [i in 1..1] A {
         |    start_retry: receive alts { T[j in 2..3] from A[i] => { fail_recv: skip } }
         |}
         |specs { RecoveryProperty; }
+        |""".stripMargin
+    val error = intercept[FrontendException](compile(source)).getMessage
+    assert(error.contains("line 3:61: ambiguous reserved label 'fail_recv' in a copied block"), error)
+    assert(error.contains("in actor A[1]"), error)
+  }
+
+  test("recovery labels on a ranged receive and in its otherwise block keep their original names") {
+    val result = compile(
+      """module Recovery
+        |actors [i in 1..1] A {
+        |    start_retry: receive alts {
+        |        T[j in 2..3] from A[i] => { received: skip }
+        |        otherwise => { fail_recv: skip }
+        |    }
+        |}
+        |specs { RecoveryProperty; }
         |""".stripMargin)
     val a = actor("A", 1)
-    val expected = Set(1, 2).map(branch => s"[] ($a.${label("fail_recv", branch)} -> <> $a.start_retry)")
-    assert(result.userSpecs.map(_.formula).toSet == expected)
+    assert(result.ir(a)(result.labels(a)("start_retry")).isInstanceOf[IRBranch])
+    assert(result.labels(a).keySet == Set("start_retry", "fail_recv", label("received", 1), label("received", 2)))
+    assert(result.userSpecs.map(_.formula) == List(s"[] ($a.fail_recv -> <> $a.start_retry)"))
+  }
+
+  test("a failing receive alternative retains its message index, expression and macro call site") {
+    val source =
+      """module IndexError
+        |actor B {}
+        |macro P() {
+        |    receive alts {
+        |        M[j in 1..3] from B => { send T[2/(2-j)] to B }
+        |    }
+        |}
+        |actor A { P() }""".stripMargin
+    val error = intercept[FrontendException](compile(source)).getMessage
+    assert(error.contains("line 5:42: division or remainder by zero"), error)
+    assert(error.contains("j=2"), error)
+    assert(error.contains("macro 'P' called at line 8:11"), error)
+    assert(error.contains("in actor A"), error)
+  }
+
+  test("a failing receive alternative retains both local indices alongside macro and caller indices") {
+    val source =
+      """module IndexError
+        |actors [i in 4..5] B {}
+        |macro P(IDX: n) {
+        |    receive alts {
+        |        M[j in 2..3] from B[k in 4..5] => { send T[1/(n-j-k)] to B[k] }
+        |    }
+        |}
+        |actors [i in 8..8] A { P(i) }""".stripMargin
+    val error = intercept[FrontendException](compile(source)).getMessage
+    for (part <- List("division or remainder by zero", "j=3", "k=5", "caller i=8", "local n=8", "in actor A[8]"))
+      assert(error.contains(part), error)
   }
 
   test("PlusCal declares receive-only tokens and encloses one surviving case with otherwise in either") {

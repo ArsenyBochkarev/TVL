@@ -49,7 +49,7 @@ instance Head of R[1] {
 
 Indices are evaluated during expansion. Expressions support parentheses, unary `+` and `-`, and the binary integer operators `+`, `-`, `*`, `/` and `%`. Division truncates toward zero, and a zero divisor is an error.
 
-The bodies of `actor`, `actors` and `instance` all support destination ranges in [`send`](#send), message and sender ranges in [`receive alts`](#receive-alts), [choice ranges](#choice-ranges) and [`expand`](#expand). Only the common family body inherits the index from the family declaration. All three forms can use local indices bound by `receive alts`, `choose` and `expand`.
+The bodies of `actor`, `actors` and `instance` all support destination ranges in [`send`](#send), message and sender ranges in [`receive alts`](#receive-alts), [choice ranges](#choice-ranges) and [`expand`](#expand). Only the common actor family body inherits the index from the actor family declaration. All three forms can use local indices bound by `receive alts`, `choose` and `expand`.
 
 Both bounds of every range must evaluate to nonnegative integers, even in cyclic actor families. For example, `2..1` is an empty range in a statement, while `0..-1` is an error.
 
@@ -144,7 +144,11 @@ Both labels in this example refer to the same send. A label with no following st
 
 `ACTOR_END` is reserved for actor termination. `Actor.ACTOR_END` becomes true in the step that completes the actor's last command and stays true. For an actor with an empty body it is true from the initial state.
 
-Some labels' names can be used to construct a template-based specifications, see [label-based.md](../specifications/label-based.md) document.
+The [label-based property templates](../specifications/label-based.md) reserve the prefixes `fail_` and `start_` (case-insensitive), the prefix `expired_msg_` and the suffix `_loss_detected` (both case-sensitive). These names are allowed only on labels without copy or branch indices.
+
+The translator rejects a reserved name anywhere inside an `expand` body, a ranged `choose` or `or` branch, or a `receive alts` body with a message range, a sender range or multiple headers. This includes nested blocks, even when the range is empty or has a single value. Use ordinary names such as `fault` and `resumed` and write the intended pairing explicitly in `specs`, for example `G (A.fault[1] -> F A.resumed[1])`.
+
+Outside these bodies, a reserved name can label the enclosing statement, a macro call or a ranged send. Ordinary sibling branches and `otherwise` follow the same rule. In `A[2].start_echo`, the index belongs to the actor, so this label is valid in an actor family body or an `instance`.
 
 ### `send`
 Asynchronously sends a message to the target actor's queue. A send with a positive count is a macro that expands into that many consecutive `send` statements. Other actors can run between them. A count of zero expands to one `skip`. Each primitive send must address a different actor.
@@ -300,7 +304,7 @@ repeat 3 {
 }
 ```
 
-Here `expand` generates two request-and-reply sequences. The index `i` is unfolded int concrete constants during macros expansion stage. [`repeat 3`](#repeat) runs the resulting body up to three times, tracking the remaining rounds at runtime. A `Stop` from `Worker[1]` skips `Worker[2]` and ends the loop because `expand` creates no target for [`break`](#break).
+Here `expand` generates two request-and-reply sequences. The translator substitutes a concrete value for `i` in each copy. [`repeat 3`](#repeat) runs the resulting body up to three times, tracking the remaining rounds at runtime. A `Stop` from `Worker[1]` skips `Worker[2]` and ends the loop because `expand` creates no target for [`break`](#break).
 
 A label before `expand` names the first generated statement. If `lo > hi`, the entire statement becomes one `skip` and the label names that `skip`. For a nonempty range, an empty body emits no statements and cannot carry a label.
 

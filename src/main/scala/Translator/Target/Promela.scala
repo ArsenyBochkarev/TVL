@@ -5,6 +5,12 @@ import scala.collection.mutable
 
 class Promela extends TargetTranslator {
   private val indent = "  "
+  private val MaxMessageTypes = 255
+  private var processNames = Set.empty[String]
+
+  // SPIN treats init and proctype names as process tokens even in label positions
+  private def labelName(label: String): String =
+    if label == "init" || processNames(label) then s"TVLx_label_$label" else label
 
   private def dispatcher(id: Int): String = s"TVLx_dispatch_$id"
   private def branchPc(actor: String, fork: Int, arm: Int): String =
@@ -63,7 +69,8 @@ class Promela extends TargetTranslator {
 
   override def translate(actors: mutable.Map[String, mutable.Map[Int, IRInstruction]]): String = {
     val sb = new StringBuilder()
-    val actorNames = actors.keys.toList.sorted
+    processNames = actors.keySet.toSet
+    val actorNames = processNames.toList.sorted
     finishedProperties = actorNames.map(name => s"(${name}_finished == true)")
     sb.append("/* Automatically generated file, do not edit! */\n\n")
 
@@ -72,6 +79,9 @@ class Promela extends TargetTranslator {
     }
     // Define all messages
     val messages = channelMessages.map(_._2).distinct
+    if messages.size > MaxMessageTypes then
+      throw new IllegalArgumentException(
+        s"Promela mtype requires ${messages.size} distinct messages, exceeding the limit of $MaxMessageTypes")
     sb.append("/* Message Types */\n")
     if (messages.nonEmpty)
       sb.append("mtype = { " + messages.mkString(", ") + " };\n\n")
@@ -107,22 +117,37 @@ class Promela extends TargetTranslator {
       sb.append("\n")
     }
 
-    sb.append("/* Initialization */\n")
-    sb.append("init {\n")
-    sb.append(indent + "atomic {\n")
-    actors.keys.foreach { actorName =>
-      sb.append(indent * 2 + s"run $actorName();\n")
-    }
-    sb.append(indent + "}\n")
-    sb.append("}\n")
-
     sb.toString()
+  }
+
+  // SPIN collapses goto chains and rejects an unconditional self-loop, even for a legal idle actor
+  // Follow only effect-free edges and keep each skip observable, or each jump in a goto-only cycle
+  private def idleLoopSteps(instructions: collection.Map[Int, IRInstruction], resetTargets: Set[Int]): Set[Int] = {
+    val edges = instructions.valuesIterator.filterNot(isParallel).collect {
+      case s: IRSkip => s.id -> s.next
+      case j: IRJump if !resetTargets.contains(j.target) => j.id -> j.target
+    }.toMap
+    val visited = mutable.Set.empty[Int]
+    val steps = Set.newBuilder[Int]
+    for start <- edges.keysIterator if !visited(start) do
+      val path = mutable.LinkedHashSet.empty[Int]
+      var pc = start
+      while edges.contains(pc) && visited.add(pc) do
+        path += pc
+        pc = edges(pc)
+      if path.contains(pc) then
+        val cycle = path.iterator.dropWhile(_ != pc).toList
+        val skips = cycle.filter(id => instructions(id).isInstanceOf[IRSkip])
+        steps ++= (if skips.nonEmpty then skips else cycle)
+    steps.result()
   }
 
   private def translateActor(name: String, instructions: mutable.Map[Int, IRInstruction]): String = {
     val sb = new StringBuilder()
-    sb.append(s"proctype $name() {\n")
+    // LTL observes the initial positions of all actors before the first transition
+    sb.append(s"active proctype $name() {\n")
     val resets = resetsByExit(instructions.values)
+    val idleSteps = idleLoopSteps(instructions, resets.keySet)
     def resetScope(exit: Int): String =
       resets.getOrElse(exit, Nil).map { (variable, initial) => s"$variable = $initial; " }.mkString
     // Publish completion in the step that consumes the last source instruction
@@ -139,7 +164,7 @@ class Promela extends TargetTranslator {
     val sorted = instructions.values.toList.sortBy(_.id)
     sorted.filterNot(isParallel).foreach { instr =>
       val id = instr.id
-      actorLabels.iterator.collect { case (label, `id`) => label }.toList.sorted.foreach { l => sb.append(s"$l:\n") }
+      actorLabels.iterator.collect { case (label, `id`) => label }.toList.sorted.foreach { l => sb.append(s"${labelName(l)}:\n") }
       sb.append(s"L_$id: ")
       instr match {
         case IRQueuePush(_, _, _, next, q, msg) =>
@@ -159,6 +184,7 @@ class Promela extends TargetTranslator {
         case IRJump(_, _, _, target) =>
           val effects = resetScope(target) + finishOnEntry(target)
           if effects.nonEmpty then sb.append(s"atomic { $effects}; ")
+          else if idleSteps(id) then sb.append(s"(!${name}_finished); ")
           sb.append(s"goto L_$target;\n")
 
         case IRJumpGuard(_, _, _, next, guardVar, target, _) =>
@@ -189,7 +215,9 @@ class Promela extends TargetTranslator {
           sb.append(indent + "fi;\n}\n")
 
         case IRSkip(_, _, _, next) =>
-          if completesOnEntry(next) then sb.append(s"${name}_finished = true; ") else sb.append("skip; ")
+          if completesOnEntry(next) then sb.append(s"${name}_finished = true; ")
+          else if idleSteps(id) then sb.append(s"(!${name}_finished); ")
+          else sb.append("skip; ")
           sb.append(s"goto L_$next\n")
 
         case block: IRParallelExec =>
@@ -291,15 +319,7 @@ class Promela extends TargetTranslator {
       case "ltl" => true
       case "ctl" => false
   override def formatLTL(name: String, formula: String): String =
-    // Normalize 'G' and 'F', if any
-    val normalizedFormula = formula
-      .replaceAll("\\bG\\b", "[]")
-      .replaceAll("\\bF\\b", "<>")
-    val pattern = "([a-zA-Z_0-9]+)\\.([a-zA-Z_0-9]+)".r
-    val spinFormula = pattern.replaceAllIn(normalizedFormula, m => {
-      val actor = m.group(1)
-      val label = m.group(2)
-
+    val spinFormula = rewriteLTL(formula) { (actor, label) =>
       if (label == "ACTOR_END") {
         s"(${actor}_finished == true)"
       } else {
@@ -307,9 +327,9 @@ class Promela extends TargetTranslator {
           id <- userLabels.get(actor).flatMap(_.get(label))
           (fork, arm) <- branchPositions.get((actor, id))
         yield s"($actor@${dispatcher(fork)} && ${branchPc(actor, fork, arm)} == $id)"
-        branch.getOrElse(s"$actor@$label")
+        branch.getOrElse(s"$actor@${labelName(label)}")
       }
-    })
+    }
     s"ltl $name { $spinFormula }"
   override def formatCTL(name: String, formula: String): String =
     println("Error: CTL is not supported for PlusCal target")

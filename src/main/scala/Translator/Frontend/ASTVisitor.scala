@@ -61,11 +61,6 @@ class ASTVisitor(val debug: Boolean = false) {
       }
     }
 
-    // There can also be some reserved names for labels
-    // Some of them will be transformed into user-defined ones
-    // E.g. expired_msg_Ping[2] matches to Ping_loss_detected by the message name Ping
-    // So that the generated formula still refers to the concrete label for branch index 2
-    def baseLabel(label: String): String = Mangling.display(label).takeWhile(_ != '[')
     var lossDetectionPropertySet = false
     val lossDetectionPropertyEnabled = templateSpecs.contains("LossDetectionProperty")
     labels.toList.sortBy(_._1).foreach { (actor, actorLabels) =>
@@ -73,8 +68,8 @@ class ASTVisitor(val debug: Boolean = false) {
 
       // Recovery property: [] (fail_i -> <> start_i)
       val recoveryPropertyEnabled = templateSpecs.contains("RecoveryProperty")
-      val failLabels = labelNames.filter(l => baseLabel(l).toLowerCase.startsWith("fail_"))
-      val startLabels = labelNames.filter(l => baseLabel(l).toLowerCase.startsWith("start_"))
+      val failLabels = labelNames.filter(l => TemplateLabels.isFailure(Mangling.display(l)))
+      val startLabels = labelNames.filter(l => TemplateLabels.isStart(Mangling.display(l)))
 
       if (failLabels.nonEmpty && startLabels.nonEmpty && recoveryPropertyEnabled) {
         var recovNum = 0
@@ -93,22 +88,19 @@ class ASTVisitor(val debug: Boolean = false) {
 
       // Loss Detection: [] (expired_msg => <> msg_loss_detected)
       // These labels should be in different actors
-      val expiredLabels = labelNames.filter(l => baseLabel(l).startsWith("expired_msg_"))
+      val expiredLabels = labelNames.filter(l => TemplateLabels.isExpired(Mangling.display(l)))
       var lossDetectNum = 0
       expiredLabels.foreach { expLabel =>
-        val msgName = baseLabel(expLabel).stripPrefix("expired_msg_")
+        val ldLabel = Mangling.literal(TemplateLabels.detectionLabel(Mangling.display(expLabel)))
         labels.toList.sortBy(_._1).foreach { (otherActor, otherActorLabels) =>
-          if (otherActor != actor)
-            val otherActorLabelNames = otherActorLabels.keys.toList.sorted
-            otherActorLabelNames.filter(l => baseLabel(l) == s"${msgName}_loss_detected").foreach { ldLabel =>
-              if (lossDetectionPropertyEnabled)
-                val formula = s"[] ($actor.$expLabel -> <>($otherActor.$ldLabel))"
-                userSpecs.append(UserSpec("ltl", s"LossDetection_${actor}_${expLabel}_$lossDetectNum", formula))
-                lossDetectNum += 1
-                lossDetectionPropertySet = true
-              else
-                println(s"[WARNING] Loss detection property disabled but reserved `expired_msg_*` and `*_loss_detected` labels found.")
-            }
+          if otherActor != actor && otherActorLabels.contains(ldLabel) then
+            if (lossDetectionPropertyEnabled)
+              val formula = s"[] ($actor.$expLabel -> <>($otherActor.$ldLabel))"
+              userSpecs.append(UserSpec("ltl", s"LossDetection_${actor}_${expLabel}_$lossDetectNum", formula))
+              lossDetectNum += 1
+              lossDetectionPropertySet = true
+            else
+              println(s"[WARNING] Loss detection property disabled but reserved `expired_msg_*` and `*_loss_detected` labels found.")
         }
       }
     }

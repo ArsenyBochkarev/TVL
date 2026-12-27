@@ -272,25 +272,20 @@ class PlusCal extends TargetTranslator {
     // For PlusCal target we also need to store formula's name to generate .cfg file
     userSpecs = name :: userSpecs
 
-    val unsupportedPattern = "\\b([UW])\\b".r
-    unsupportedPattern.findFirstIn(formula) match {
-      case Some(op) =>
+    var warned = false
+    def operator(op: String): String = op match
+      case "->" => "=>"
+      case "&&" => and
+      case "||" => "\\/"
+      case "!" => "~"
+      case "U" | "W" if !warned =>
         println(s"[WARNING] Unsupported LTL operator '$op' found in property '$name'. TLA+ does not natively support Until (U) or Weak Until (W). Property might fail to compile.")
-      case None =>
-    }
-
-    // Normalize 'G' and 'F', if any
-    val normalizedFormula = formula
-      .replaceAll("\\bG\\b", "[]")
-      .replaceAll("\\bF\\b", "<>")
-
-    // Patterns <actor name>.<label>
-    val pattern = "([a-zA-Z_0-9]+)\\.([a-zA-Z_0-9]+)".r
+        warned = true
+        op
+      case _ => op
 
     // Inside parallel the actor stays at the dispatcher, and the branch PC identifies its position
-    val tlaFormula = pattern.replaceAllIn(normalizedFormula, m => {
-      val actor = m.group(1)
-      val label = m.group(2)
+    val tlaFormula = rewriteLTL(formula, operator) { (actor, label) =>
       if (label == "ACTOR_END") {
         s"""(${actor}_finished = TRUE)"""
       } else {
@@ -298,7 +293,7 @@ class PlusCal extends TargetTranslator {
           case Some(id) =>
             branchPositions.get((actor, id)) match {
               case Some((block, branch)) =>
-                s"""(pc["$actor"] = "${dispatchLabel(actor, block)}" && ${branchVariable(actor, block, branch)} = $id)"""
+                s"""(pc["$actor"] = "${dispatchLabel(actor, block)}" $and ${branchVariable(actor, block, branch)} = $id)"""
               case None => s"""(pc["$actor"] = "${instructionLabel(actor, id)}")"""
             }
           case None =>
@@ -306,14 +301,8 @@ class PlusCal extends TargetTranslator {
             s"""(pc["$actor"] = "$label")"""
         }
       }
-    })
-    val formatted = tlaFormula
-      .replace("->", "=>")
-      .replace("&&", "/\\")
-      .replace("||", "\\/")
-      .replace("!", "~")
-
-    s"$name == $formatted"
+    }
+    s"$name == $tlaFormula"
   override def formatCTL(name: String, formula: String): String =
     println("Error: CTL is not supported for PlusCal target")
     System.exit(1)

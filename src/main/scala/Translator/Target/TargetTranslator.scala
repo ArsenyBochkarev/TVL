@@ -5,6 +5,7 @@ import Translator.IR.{IRBranch, IRInstruction, IRJumpGuard, IRParallelEnd, IRPar
 import Translator.Mapping.SourceMapper
 
 import scala.collection.mutable
+import scala.util.matching.Regex
 
 def targetIsValid(target: String): Boolean =
   target match {
@@ -72,6 +73,19 @@ trait TargetTranslator:
       case "ctl" => formatCTL(name, formula)
   def formatLTL(name: String, formula: String): String
   def formatCTL(name: String, formula: String): String
+
+  // The frontend has already encoded indices into identifiers, so match actor.label before single-letter operators
+  private lazy val ltlToken = """\b(\w+)\s*\.\s*(\w+)\b|\b[FGUW]\b|->|&&|\|\||!""".r
+
+  protected def rewriteLTL(formula: String, operator: String => String = identity)(reference: (String, String) => String): String =
+    ltlToken.replaceAllIn(formula, m => {
+      val replacement = m.matched match
+        case "G" => "[]"
+        case "F" => "<>"
+        case _ if m.group(1) != null => reference(m.group(1), m.group(2))
+        case op => operator(op)
+      Regex.quoteReplacement(replacement)
+    })
 
   def getChannelName(n: String): String = n match
     case Mangling.queueEndpoints(receiver, sender) => Mangling.channel(receiver, sender)

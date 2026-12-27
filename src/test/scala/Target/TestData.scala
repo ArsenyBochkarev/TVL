@@ -9,7 +9,7 @@ object TestData {
       constructName = "actor",
       tvlCode = "module Test\nactor A { skip }",
       expectations = List(
-        TargetExpectation("spin", List("""proctype A\(\)""")),
+        TargetExpectation("spin", List("""active proctype A\(\)""")),
         TargetExpectation("tla", List("""fair process A = "A"""")),
       )
     ),
@@ -84,7 +84,7 @@ object TestData {
           """skip; goto L_\d+;"""
         )),
         TargetExpectation("spin", List(
-          """skip; goto L_\d+"""
+          """\(!A_finished\); goto L_\d+"""
         ))
       )
     ),
