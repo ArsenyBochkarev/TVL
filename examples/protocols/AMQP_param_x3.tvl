@@ -41,6 +41,23 @@ actor Gateway {
     send Thanks to Broker
 }
 
+// When the preferred queue is empty, the broker waits for either input
+macro ReceiveAny() {
+    receive alts {
+        PayReq[j in 1..12] from Gateway => {
+            send PayReq[j] to PayProcessor
+            send Ack to Client[j]
+        }
+        Thanks from Gateway => {
+            send Thanks to PayProcessor
+            break
+        }
+        Processed[j in 1..12] from PayProcessor => { send Processed to Client[j] }
+        Lost[j in 1..12] from PayProcessor => { send Lost to Client[j] }
+        TryAgain[j in 1..12] from PayProcessor => { send PayReq[j] to PayProcessor }
+    }
+}
+
 actor Broker {
     repeat {
         receive alts {
@@ -52,41 +69,13 @@ actor Broker {
                 send Thanks to PayProcessor
                 break
             }
-            otherwise => {
-                receive alts {
-                    PayReq[j in 1..12] from Gateway => {
-                        send PayReq[j] to PayProcessor
-                        send Ack to Client[j]
-                    }
-                    Thanks from Gateway => {
-                        send Thanks to PayProcessor
-                        break
-                    }
-                    Processed[j in 1..12] from PayProcessor => { send Processed to Client[j] }
-                    Lost[j in 1..12] from PayProcessor => { send Lost to Client[j] }
-                    TryAgain[j in 1..12] from PayProcessor => { send PayReq[j] to PayProcessor }
-                }
-            }
+            otherwise => { ReceiveAny() }
         }
         receive alts {
             Processed[j in 1..12] from PayProcessor => { send Processed to Client[j] }
             Lost[j in 1..12] from PayProcessor => { send Lost to Client[j] }
             TryAgain[j in 1..12] from PayProcessor => { send PayReq[j] to PayProcessor }
-            otherwise => {
-                receive alts {
-                    PayReq[j in 1..12] from Gateway => {
-                        send PayReq[j] to PayProcessor
-                        send Ack to Client[j]
-                    }
-                    Thanks from Gateway => {
-                        send Thanks to PayProcessor
-                        break
-                    }
-                    Processed[j in 1..12] from PayProcessor => { send Processed to Client[j] }
-                    Lost[j in 1..12] from PayProcessor => { send Lost to Client[j] }
-                    TryAgain[j in 1..12] from PayProcessor => { send PayReq[j] to PayProcessor }
-                }
-            }
+            otherwise => { ReceiveAny() }
         }
     }
 }
@@ -94,18 +83,9 @@ actor Broker {
 actor PayProcessor {
     repeat {
         receive alts {
-            PayReq[1] from Broker => {
+            PayReq[j in 1..12] from Broker => {
                 choose {
-                    report_loss: send Lost[1] to Broker
-                } or {
-                    send TryAgain[1] to Broker
-                } or {
-                    send Processed[1] to Broker
-                }
-            }
-            PayReq[j in 2..12] from Broker => {
-                choose {
-                    send Lost[j] to Broker
+                    report_loss: send Lost[j] to Broker
                 } or {
                     send TryAgain[j] to Broker
                 } or {
@@ -119,5 +99,5 @@ actor PayProcessor {
 
 specs {
     MsgDeliveredProperty;
-    ltl LossDetectionProperty: "G (PayProcessor.report_loss -> F Client[1].detect_loss)";
+    ltl LossDetectionProperty: "G (PayProcessor.report_loss[1] -> F Client[1].detect_loss)";
 }
