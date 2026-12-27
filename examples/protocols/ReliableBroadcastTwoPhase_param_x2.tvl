@@ -1,6 +1,37 @@
 module ReliableBroadcast
 
-// Each threshold is 6 messages: 5 receives in the bounded loop, then one more.
+// Each threshold is 6 messages. The last receive has a separate label
+macro Collect(IDX: me, MSG: msg) {
+    repeat 5 {
+        receive alts {
+            msg from N[j in 1..me-1] =>
+            msg from N[j in me+1..8] => { skip }
+        }
+    }
+}
+
+// Receive from either range and send VOTE in order, lo..hi then next..8
+macro VoteOn(MSG: msg, IDX: lo, IDX: hi, IDX: next) {
+    repeat {
+        receive alts {
+            msg from N[j in lo..hi] =>
+            msg from N[j in next..8] => {
+                send VOTE to N[lo..hi]
+                send VOTE to N[next..8]
+                break
+            }
+        }
+    }
+}
+
+macro LastVote(IDX: me) {
+    repeat {
+        receive alts {
+            VOTE from N[j in 1..me-1] =>
+            VOTE from N[j in me+1..8] => { break }
+        }
+    }
+}
 
 actors [i in 1..8] N {
     choose {
@@ -8,92 +39,30 @@ actors [i in 1..8] N {
         send ECHO to N[1..i-1]
         send ECHO to N[i+1..8]
 
-        wait_echo1: repeat 5 {
-            receive alts {
-                ECHO from N[j in 1..i-1] =>
-                ECHO from N[j in i+1..8] => { skip }
-            }
-        }
-        wait_echo2: repeat {
-            receive alts {
-                ECHO from N[j in 1..i-1] =>
-                ECHO from N[j in i+1..8] => {
-                    send VOTE to N[1..i-1]
-                    send VOTE to N[i+1..8]
-                    break
-                }
-            }
-        }
-        after_vote: repeat 5 {
-            receive alts {
-                VOTE from N[j in 1..i-1] =>
-                VOTE from N[j in i+1..8] => { skip }
-            }
-        }
-        wait_deliver: repeat {
-            receive alts {
-                VOTE from N[j in 1..i-1] =>
-                VOTE from N[j in i+1..8] => { break }
-            }
-        }
+        wait_echo1: Collect(i, ECHO)
+        wait_echo2: VoteOn(ECHO, 1, i-1, i+1)
+        after_vote: Collect(i, VOTE)
+        wait_deliver: LastVote(i)
     } or {
-        start_vote: repeat 5 {
-            receive alts {
-                VOTE from N[j in 1..i-1] =>
-                VOTE from N[j in i+1..8] => { skip }
-            }
-        }
-        wait_vote2: repeat {
-            receive alts {
-                VOTE from N[j in 1..i-1] =>
-                VOTE from N[j in i+1..8] => {
-                    send VOTE to N[1..i-1]
-                    send VOTE to N[i+1..8]
-                    break
-                }
-            }
-        }
+        start_vote: Collect(i, VOTE)
+        wait_vote2: VoteOn(VOTE, 1, i-1, i+1)
     }
 }
 
 instance Sender of N[1] {
     snt: send INIT to N[2..8]
-
     choose {
-        wait_echo1: repeat 5 {
-            receive alts {
-                ECHO from N[j in 2..8] => { skip }
-            }
-        }
-        wait_echo3: repeat {
-            receive alts {
-                ECHO from N[j in 2..8] => {
-                    send VOTE to N[2..8]
-                    break
-                }
-            }
-        }
-        after_vote: repeat 5 {
-            receive alts {
-                VOTE from N[j in 2..8] => { skip }
-            }
-        }
-        wait_deliver: repeat {
-            receive alts {
-                VOTE from N[j in 2..8] => { break }
-            }
-        }
+        wait_echo1: Collect(1, ECHO)
+        // Sender addresses N[2] first, then all remaining actors from N[3]
+        wait_echo3: VoteOn(ECHO, 2, 2, 3)
+        after_vote: Collect(1, VOTE)
+        wait_deliver: LastVote(1)
     } or {
-        wait_vote1: repeat 5 {
-            receive alts {
-                VOTE from N[j in 2..8] => { skip }
-            }
-        }
+        wait_vote1: Collect(1, VOTE)
+        // The sender keeps relaying votes in this branch
         wait_vote2: repeat {
             receive alts {
-                VOTE from N[j in 2..8] => {
-                    send VOTE to N[2..8]
-                }
+                VOTE from N[j in 2..8] => { send VOTE to N[2..8] }
             }
         }
     }

@@ -1,99 +1,59 @@
 module ReliableBroadcast
 
+// Each threshold is 2 messages. The last receive has a separate label
+macro ReceiveOne(IDX: me, MSG: msg) {
+    repeat {
+        receive alts {
+            msg from N[j in 1..me-1] =>
+            msg from N[j in me+1..4] => { break }
+        }
+    }
+}
+
+// Receive from either range and send VOTE in order, lo..hi then next..4
+macro VoteOn(MSG: msg, IDX: lo, IDX: hi, IDX: next) {
+    repeat {
+        receive alts {
+            msg from N[j in lo..hi] =>
+            msg from N[j in next..4] => {
+                send VOTE to N[lo..hi]
+                send VOTE to N[next..4]
+                break
+            }
+        }
+    }
+}
+
 actors [i in 1..4] N {
     choose {
         start_echo: receive INIT from Sender
         send ECHO to N[1..i-1]
         send ECHO to N[i+1..4]
 
-        wait_echo1: repeat {
-            receive alts {
-                ECHO from N[j in 1..i-1] =>
-                ECHO from N[j in i+1..4] => { break }
-            }
-        }
-        wait_echo2: repeat {
-            receive alts {
-                ECHO from N[j in 1..i-1] =>
-                ECHO from N[j in i+1..4] => {
-                    send VOTE to N[1..i-1]
-                    send VOTE to N[i+1..4]
-                    break
-                }
-            }
-        }
-        after_vote: repeat {
-            receive alts {
-                VOTE from N[j in 1..i-1] =>
-                VOTE from N[j in i+1..4] => { break }
-            }
-        }
-        wait_deliver: repeat {
-            receive alts {
-                VOTE from N[j in 1..i-1] =>
-                VOTE from N[j in i+1..4] => { break }
-            }
-        }
+        wait_echo1: ReceiveOne(i, ECHO)
+        wait_echo2: VoteOn(ECHO, 1, i-1, i+1)
+        after_vote: ReceiveOne(i, VOTE)
+        wait_deliver: ReceiveOne(i, VOTE)
     } or {
-        start_vote: repeat {
-            receive alts {
-                VOTE from N[j in 1..i-1] =>
-                VOTE from N[j in i+1..4] => { break }
-            }
-        }
-        wait_vote2: repeat {
-            receive alts {
-                VOTE from N[j in 1..i-1] =>
-                VOTE from N[j in i+1..4] => {
-                    send VOTE to N[1..i-1]
-                    send VOTE to N[i+1..4]
-                    break
-                }
-            }
-        }
+        start_vote: ReceiveOne(i, VOTE)
+        wait_vote2: VoteOn(VOTE, 1, i-1, i+1)
     }
 }
 
 instance Sender of N[1] {
     snt: send INIT to N[2..4]
-
     choose {
-        wait_echo1: repeat {
-            receive alts {
-                ECHO from N[j in 2..4] => { break }
-            }
-        }
-        wait_echo3: repeat {
-            receive alts {
-                ECHO from N[j in 2..4] => {
-                    send VOTE to N[2..4]
-                    break
-                }
-            }
-        }
-        // Two more votes (one is the sender's own)
-        after_vote: repeat {
-            receive alts {
-                VOTE from N[j in 2..4] => { break }
-            }
-        }
-        wait_deliver: repeat {
-            receive alts {
-                VOTE from N[j in 2..4] => { break }
-            }
-        }
+        wait_echo1: ReceiveOne(1, ECHO)
+        // Sender addresses N[2] first, then all remaining actors from N[3]
+        wait_echo3: VoteOn(ECHO, 2, 2, 3)
+        after_vote: ReceiveOne(1, VOTE)
+        wait_deliver: ReceiveOne(1, VOTE)
     } or {
-        wait_vote1: repeat {
-            receive alts {
-                VOTE from N[j in 2..4] => { break }
-            }
-        }
+        wait_vote1: ReceiveOne(1, VOTE)
+        // The sender keeps relaying votes in this branch
         wait_vote2: repeat {
             receive alts {
-                // Two votes + sender vote (actor knows its vote) -> deliver
-                VOTE from N[j in 2..4] => {
-                    send VOTE to N[2..4]
-                }
+                VOTE from N[j in 2..4] => { send VOTE to N[2..4] }
             }
         }
     }
